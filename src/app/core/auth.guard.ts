@@ -10,12 +10,16 @@ export class AuthGuard implements CanActivate {
     private router = inject(Router);
 
     async canActivate(): Promise<boolean | UrlTree> {
-        const { data: { session } } = await this.supabase.client.auth.getSession();
+        try {
+            const { data: { session } } = await this.supabase.client.auth.getSession();
 
-        if (!session) {
-            // Redirect to allowed login page
+            if (!session) {
+                return this.router.createUrlTree(['/login']);
+            }
+            return true;
+        } catch (e) {
+            console.error('AuthGuard session check failed:', e);
             return this.router.createUrlTree(['/login']);
         }
-        return true;
     }
 }

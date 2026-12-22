@@ -220,22 +220,32 @@ export class AppComponent implements OnInit {
   isInitialized = signal<boolean>(false);
 
   async ngOnInit() {
+    // Seguridad: nunca dejar la app bloqueada en pantalla negra si auth tarda o falla
+    const fallbackTimer = setTimeout(() => {
+      if (!this.isInitialized()) {
+        this.isInitialized.set(true);
+      }
+    }, 3000);
+
+    // Registrar listener sin hacer await de queries dentro del callback (evita deadlock de auth lock)
+    this.supabase.client.auth.onAuthStateChange((_event, session) => {
+      if (session?.user) {
+        setTimeout(() => {
+          void this.loadProfile(session.user.id);
+        }, 0);
+      } else {
+        this.user.set(null);
+      }
+    });
+
     try {
       await this.checkSession();
     } catch (e) {
       console.error('Fast boot session check failed:', e);
     } finally {
+      clearTimeout(fallbackTimer);
       this.isInitialized.set(true);
     }
-
-    // Escuchar el estado de autenticación de Supabase a nivel root
-    this.supabase.client.auth.onAuthStateChange(async (event, session) => {
-      if (session?.user) {
-        await this.loadProfile(session.user.id);
-      } else {
-        this.user.set(null);
-      }
-    });
   }
 
   async checkSession() {
@@ -244,7 +254,14 @@ export class AppComponent implements OnInit {
       if (error) throw error;
 
       if (session?.user) {
-        await this.loadProfile(session.user.id);
+        // Mostrar navegación de inmediato con fallback mientras carga el perfil
+        if (!this.user()) {
+          this.user.set({
+            id: session.user.id,
+            username: session.user.user_metadata?.['full_name'] || session.user.email?.split('@')[0] || 'Usuario'
+          });
+        }
+        void this.loadProfile(session.user.id);
       }
     } catch (e) {
       console.error('checkSession Error:', e);
@@ -257,17 +274,19 @@ export class AppComponent implements OnInit {
         .from('profiles')
         .select('*')
         .eq('id', userId)
-        .single();
+        .maybeSingle();
 
       if (!error && data) {
         this.user.set(data);
-      } else {
+      } else if (!this.user()) {
         console.warn('Profile not found, falling back to id representation.', error);
         this.user.set({ id: userId, username: 'Usuario' });
       }
     } catch (e) {
       console.error('loadProfile critical error:', e);
-      this.user.set({ id: userId, username: 'Usuario' });
+      if (!this.user()) {
+        this.user.set({ id: userId, username: 'Usuario' });
+      }
     }
   }
 

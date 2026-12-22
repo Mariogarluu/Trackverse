@@ -40,10 +40,13 @@ export class SupabaseService {
             }
         );
 
-        // Escucha cambios en la autenticación, útil especialmente para OAuth redirect
-        this.supabase.auth.onAuthStateChange(async (event, session) => {
+        // Escucha cambios en la autenticación, útil especialmente para OAuth redirect.
+        // Importante: diferir llamadas a la API fuera del callback para evitar deadlock con el auth lock.
+        this.supabase.auth.onAuthStateChange((event, session) => {
             if (event === 'SIGNED_IN' && session?.user) {
-                await this.checkAndCreateProfile(session.user);
+                setTimeout(() => {
+                    void this.checkAndCreateProfile(session.user);
+                }, 0);
             }
         });
     }
