@@ -79,7 +79,7 @@ import { ToastService } from '../toast.service';
               {{ isRegistering() ? (registerStep() === 'verify' ? 'Confirma tu correo electrónico.' : 'Empieza a registrar tu colección.') : 'Continúa donde lo dejaste.' }}
             </ng-container>
             <ng-container *ngIf="loginMode() === 'otp'">
-              {{ otpStep() === 'email' ? 'Te enviaremos un código de 6 dígitos.' : 'Introduce el código que llegó a tu bandeja.' }}
+              {{ otpStep() === 'email' ? 'Te enviaremos un código de acceso a tu correo.' : 'Introduce el código que llegó a tu bandeja.' }}
             </ng-container>
           </p>
 
@@ -131,9 +131,9 @@ import { ToastService } from '../toast.service';
                   inputmode="numeric"
                   autocomplete="one-time-code"
                   required
-                  maxlength="6"
+                  maxlength="8"
                   pattern="[0-9]*"
-                  class="w-full px-4 py-3 text-center font-display text-2xl tracking-[0.45em] tabular-nums font-semibold rounded-xl bg-canvas/80 border border-hairline text-ink placeholder:text-muted/40 focus:border-accent focus:ring-1 focus:ring-accent/40 outline-none transition-colors"
+                  class="w-full px-4 py-3 text-center font-display text-2xl tracking-[0.35em] tabular-nums font-semibold rounded-xl bg-canvas/80 border border-hairline text-ink placeholder:text-muted/40 focus:border-accent focus:ring-1 focus:ring-accent/40 outline-none transition-colors"
                   placeholder="000000"
                 >
               </div>
@@ -199,7 +199,7 @@ import { ToastService } from '../toast.service';
 
             <!-- Code Step -->
             <div *ngIf="otpStep() === 'code'">
-              <label for="otp-code" class="text-[11px] font-medium text-muted uppercase tracking-wider mb-1.5 block">Código de 6 dígitos</label>
+              <label for="otp-code" class="text-[11px] font-medium text-muted uppercase tracking-wider mb-1.5 block">Código de verificación</label>
               <input
                 id="otp-code"
                 type="text"
@@ -208,9 +208,9 @@ import { ToastService } from '../toast.service';
                 inputmode="numeric"
                 autocomplete="one-time-code"
                 required
-                maxlength="6"
+                maxlength="8"
                 pattern="[0-9]*"
-                class="w-full px-4 py-3 text-center font-display text-2xl tracking-[0.45em] tabular-nums font-semibold rounded-xl bg-canvas/80 border border-hairline text-ink placeholder:text-muted/40 focus:border-accent focus:ring-1 focus:ring-accent/40 outline-none transition-colors"
+                class="w-full px-4 py-3 text-center font-display text-2xl tracking-[0.35em] tabular-nums font-semibold rounded-xl bg-canvas/80 border border-hairline text-ink placeholder:text-muted/40 focus:border-accent focus:ring-1 focus:ring-accent/40 outline-none transition-colors"
                 placeholder="000000"
               >
               <div class="mt-3 text-center">
@@ -359,9 +359,10 @@ export class LoginComponent {
             this.registerStep.set('verify');
           }
         } else if (this.registerStep() === 'verify') {
-          if (!this.registerOtpCode || this.registerOtpCode.length !== 6) throw new Error('Ingresa el código de 6 dígitos.');
+          const cleanCode = (this.registerOtpCode || '').replace(/\s+/g, '');
+          if (cleanCode.length < 6 || cleanCode.length > 8) throw new Error('Ingresa el código numérico recibido.');
 
-          const { data, error } = await this.supabase.verifyOtp(this.email, this.registerOtpCode, 'signup');
+          const { data, error } = await this.supabase.verifyOtp(this.email.trim(), cleanCode, 'signup');
           if (error) throw error;
 
           if (data.user) {
@@ -402,9 +403,10 @@ export class LoginComponent {
         this.successMessage.set('Código enviado. Revisa tu correo electrónico.');
         this.toast.success('Código enviado al correo');
       } else {
-        if (!this.otpCode || this.otpCode.length !== 6) throw new Error('Ingresa el código de 6 dígitos.');
+        const cleanCode = (this.otpCode || '').replace(/\s+/g, '');
+        if (cleanCode.length < 6 || cleanCode.length > 8) throw new Error('Ingresa el código numérico recibido.');
 
-        const { data, error } = await this.supabase.verifyOtp(this.email, this.otpCode, 'email');
+        const { data, error } = await this.supabase.verifyOtp(this.email.trim(), cleanCode, 'email');
         if (error) throw error;
 
         if (data.user) {

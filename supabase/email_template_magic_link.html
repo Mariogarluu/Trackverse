@@ -1,103 +1,94 @@
 <!DOCTYPE html>
-<html>
-
+<html lang="es">
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Acceso Trackverse</title>
-    <style>
-        body {
-            font-family: 'Inter', 'Roboto', sans-serif;
-            background-color: #F8FAFC;
-            margin: 0;
-            padding: 0;
-            color: #1E293B;
-        }
-
-        .container {
-            max-width: 600px;
-            margin: 40px auto;
-            background-color: #FFFFFF;
-            border-radius: 16px;
-            overflow: hidden;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-            border: 1px solid #E2E8F0;
-        }
-
-        .header {
-            background-color: #0F172A;
-            padding: 30px;
-            text-align: center;
-        }
-
-        .header h1 {
-            color: #FFFFFF;
-            margin: 0;
-            font-size: 24px;
-            letter-spacing: 1px;
-        }
-
-        .content {
-            padding: 40px 30px;
-            text-align: center;
-        }
-
-        .content p {
-            font-size: 16px;
-            line-height: 1.6;
-            color: #475569;
-            margin-bottom: 24px;
-        }
-
-        .code-box {
-            background-color: #F1F5F9;
-            border: 2px dashed #26C6DA;
-            border-radius: 12px;
-            padding: 20px;
-            margin: 30px auto;
-            max-width: 250px;
-        }
-
-        .code {
-            font-size: 32px;
-            font-weight: bold;
-            letter-spacing: 8px;
-            color: #0F172A;
-            margin: 0;
-        }
-
-        .footer {
-            background-color: #F8FAFC;
-            padding: 20px;
-            text-align: center;
-            font-size: 13px;
-            color: #94A3B8;
-            border-top: 1px solid #E2E8F0;
-        }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <meta name="supported-color-schemes" content="dark">
+  <title>Tu código de acceso a Trackverse</title>
 </head>
+<body style="margin:0;padding:0;background-color:#0B0D12;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;color:#F5F7FA;">
+  <!-- Preheader -->
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">
+    Usa tu código {{ .Token }} para entrar en Trackverse.
+  </div>
 
-<body>
-    <div class="container">
-        <div class="header">
-            <h1>TRACKVERSE</h1>
-        </div>
-        <div class="content">
-            <h2 style="color: #0F172A; margin-top: 0;">¡Hola!</h2>
-            <p>Has solicitado iniciar sesión en tu cuenta de Trackverse. Utiliza el siguiente código de verificación de
-                6 dígitos para acceder a tu universo de entretenimiento social:</p>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#0B0D12;padding:40px 16px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:520px;background-color:#12151C;border:1px solid rgba(255,255,255,0.08);border-radius:18px;overflow:hidden;">
 
-            <div class="code-box">
-                <p class="code">{{ .Token }}</p>
-            </div>
+          <!-- Top accent line -->
+          <tr>
+            <td style="height:3px;background:linear-gradient(90deg,#6366F1 0%,#818CF8 55%,#E5A93C 100%);font-size:0;line-height:0;">&nbsp;</td>
+          </tr>
 
-            <p style="font-size: 14px; margin-top: 30px;">Si no has solicitado este código, puedes ignorar este correo
-                de forma segura.</p>
-        </div>
-        <div class="footer">
-            <p>&copy; 2026 Trackverse. Todos los derechos reservados.</p>
-        </div>
-    </div>
+          <!-- Brand Header -->
+          <tr>
+            <td align="center" style="padding:36px 32px 24px 32px;">
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0">
+                <tr>
+                  <td style="vertical-align:middle;padding-right:10px;">
+                    <div style="width:34px;height:34px;border-radius:10px;background-color:#181C26;border:1px solid rgba(255,255,255,0.1);text-align:center;line-height:34px;color:#6366F1;font-weight:700;font-size:17px;">
+                      T<span style="color:#E5A93C;">·</span>
+                    </div>
+                  </td>
+                  <td style="vertical-align:middle;font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#F5F7FA;">
+                    Trackverse
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Main Content -->
+          <tr>
+            <td align="center" style="padding:0 36px 36px 36px;">
+              <h1 style="margin:0 0 12px 0;font-size:22px;font-weight:600;letter-spacing:-0.02em;color:#F5F7FA;">
+                Tu código de acceso
+              </h1>
+              <p style="margin:0 0 28px 0;font-size:15px;line-height:1.6;color:#8E95A5;">
+                Has solicitado iniciar sesión sin contraseña en <strong style="color:#F5F7FA;">Trackverse</strong>. Introduce este código en la aplicación para continuar donde lo dejaste.
+              </p>
+
+              <!-- OTP Box -->
+              <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="max-width:340px;margin:0 auto 28px auto;">
+                <tr>
+                  <td align="center" style="background-color:#0B0D12;border:1px solid rgba(99,102,241,0.45);border-radius:14px;padding:22px 20px;">
+                    <div style="font-size:11px;font-weight:600;letter-spacing:0.16em;text-transform:uppercase;color:#8E95A5;margin-bottom:10px;">
+                      Código de un solo uso
+                    </div>
+                    <div style="font-family:'SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-size:34px;font-weight:700;letter-spacing:0.28em;color:#F5F7FA;padding-left:0.28em;">
+                      {{ .Token }}
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <p style="margin:0 0 8px 0;font-size:13px;line-height:1.5;color:#8E95A5;">
+                Por tu seguridad, este código caduca en pocos minutos y solo puede utilizarse una vez.
+              </p>
+              <p style="margin:0;font-size:12px;line-height:1.5;color:#646B7A;">
+                Si no has solicitado este acceso, puedes ignorar este correo con tranquilidad.
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td align="center" style="padding:20px 32px;background-color:#0E1117;border-top:1px solid rgba(255,255,255,0.06);">
+              <p style="margin:0 0 4px 0;font-size:12px;font-weight:500;color:#8E95A5;">
+                Trackverse — Cine, series, anime, juegos y lecturas en un solo lugar.
+              </p>
+              <p style="margin:0;font-size:11px;color:#525866;">
+                &copy; 2026 Trackverse. Correo automático, no respondas a este mensaje.
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
-
 </html>
