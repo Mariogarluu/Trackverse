@@ -496,7 +496,7 @@ async function searchAniList(
   const parts: string[] = [];
   if (wantAnime) {
     parts.push(`
-      animePage: Page(page: 1, perPage: 6) {
+      animePage: Page(page: 1, perPage: 10) {
         media(search: $search, type: ANIME, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
           ${fields}
           episodes
@@ -834,7 +834,80 @@ function deduplicateAndSort(
     }
   }
 
-  const finalCandidates = Array.from(byTypeCanon.values());
+  // Pass 4: Collapse multiple seasons of the same anime/show into one entry
+  // (e.g. "Attack on Titan Season 2", "Season 3", "Final Season" -> "Attack on Titan")
+  const seasonSuffixPattern =
+    /\s*[-:–—]?\s*(?:(?:the\s+)?final\s+season|season\s*\d+|temporada\s*\d+|\d+(?:st|nd|rd|th)\s+season|s\d+|part\s*\d+|parte\s*\d+|cour\s*\d+|\b(?:ii|iii|iv|v)\b)\s*$/i;
+
+  const stripSeasonBase = (raw: string): { base: string; hasSeasonSuffix: boolean } => {
+    let s = canonicalKey(raw);
+    let stripped = false;
+    for (let pass = 0; pass < 3; pass++) {
+      const next = s.replace(seasonSuffixPattern, "").trim();
+      if (next !== s && next.length >= 3) {
+        s = next;
+        stripped = true;
+      } else {
+        break;
+      }
+    }
+    return { base: s, hasSeasonSuffix: stripped };
+  };
+
+  const collapsedAnime = new Map<
+    string,
+    { candidate: InternalCandidate; hasSuffix: boolean; count: number }
+  >();
+  const finalCandidates: InternalCandidate[] = [];
+
+  for (const c of byTypeCanon.values()) {
+    if (c.item.type !== "anime" || c.isAnimeFormat) {
+      finalCandidates.push(c);
+      continue;
+    }
+
+    const { base, hasSeasonSuffix } = stripSeasonBase(c.item.title);
+    if (!base) {
+      finalCandidates.push(c);
+      continue;
+    }
+
+    const existing = collapsedAnime.get(base);
+    if (!existing) {
+      collapsedAnime.set(base, {
+        candidate: c,
+        hasSuffix: hasSeasonSuffix,
+        count: 1,
+      });
+      continue;
+    }
+
+    existing.count += 1;
+    const cYear = c.item.metadata.year ?? 9999;
+    const eYear = existing.candidate.item.metadata.year ?? 9999;
+    const preferNew =
+      (existing.hasSuffix && !hasSeasonSuffix) ||
+      (existing.hasSuffix === hasSeasonSuffix && cYear < eYear);
+
+    if (preferNew) {
+      mergeMissingFields(c.item, existing.candidate.item);
+      existing.candidate = c;
+      existing.hasSuffix = hasSeasonSuffix;
+    } else {
+      mergeMissingFields(existing.candidate.item, c.item);
+    }
+  }
+
+  for (const group of collapsedAnime.values()) {
+    if (group.count > 1) {
+      const year = group.candidate.item.metadata.year;
+      group.candidate.item.metadata.extra_info = year
+        ? `${year} · ${group.count} temps`
+        : `${group.count} temps`;
+    }
+    finalCandidates.push(group.candidate);
+  }
+
   const qKey = canonicalKey(query);
 
   // Relevance sort: exact > startsWith > contains > other
