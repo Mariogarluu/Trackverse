@@ -1,6 +1,16 @@
 import { Component, Input, Output, EventEmitter, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { UniversalMediaItem } from '../../../models/media';
+import {
+   DlcStatus,
+   DlcType,
+   MediaChapter,
+   MediaDlc,
+   MediaRelation,
+   MediaStatus,
+   MediaType,
+   RelationType,
+   UniversalMediaItem
+} from '../../../models/media';
 import { MediaService } from '../../../core/media.service';
 import { ToastService } from '../../../core/toast.service';
 import { SupabaseService } from '../../../core/supabase.service';
@@ -10,192 +20,444 @@ import { SupabaseService } from '../../../core/supabase.service';
    standalone: true,
    imports: [CommonModule],
    template: `
-    <div *ngIf="item" class="fixed inset-0 z-50 flex items-center justify-center p-4">
-      
-      <!-- Backdrop -->
-      <div (click)="close.emit()" class="absolute inset-0 bg-black/60 backdrop-blur-sm transition-opacity animate-fade-in"></div>
+    <div *ngIf="item" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
 
-      <!-- Modal Content -->
-      <div class="relative w-full max-w-4xl bg-surface-light dark:bg-surface-dark rounded-2xl shadow-2xl overflow-hidden animate-scale-up flex flex-col md:flex-row max-h-[90vh]">
-        
-        <!-- Confirmation Overlay -->
-        <div *ngIf="showDeleteConfirm" class="absolute inset-0 z-50 bg-white/95 dark:bg-slate-900/95 backdrop-blur-sm flex flex-col items-center justify-center p-6 animate-fade-in text-center">
-            <h3 class="text-2xl font-bold text-slate-900 dark:text-white mb-2">¿Dejar de seguir?</h3>
-            <p class="text-base text-slate-500 dark:text-slate-400 mb-8 max-w-sm">Si dejas de seguir esta serie, se eliminará de tu biblioteca y perderás tu progreso.</p>
-            <div class="flex gap-4">
-               <button (click)="cancelDelete()" class="px-6 py-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium transition-colors text-slate-700 dark:text-slate-200">
-                  Cancelar
-               </button>
-               <button (click)="confirmDelete()" class="px-6 py-3 rounded-xl bg-red-500 hover:bg-red-600 text-white font-bold shadow-lg shadow-red-500/30 transition-all active:scale-95">
-                  Confirmar
-               </button>
-            </div>
-        </div>
-        
-        <!-- Close Button -->
-        <button (click)="close.emit()" class="absolute top-4 right-4 z-10 p-2 bg-black/20 hover:bg-black/40 rounded-full text-white transition-colors">
-          <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
+      <!-- Modal Backdrop -->
+      <div (click)="close.emit()" class="absolute inset-0 bg-black/75 backdrop-blur-sm transition-opacity animate-fade-in"></div>
 
-        <!-- Cover Image (Left Side) -->
-        <div class="w-full md:w-2/5 h-64 md:h-auto relative bg-slate-900">
-           <img 
-             [src]="item.cover_url || 'assets/placeholder-portrait.svg'" 
-             [alt]="item.title"
-             (error)="item.cover_url = null"
-             class="absolute inset-0 w-full h-full object-cover opacity-80"
-           >
-           <div class="absolute inset-0 bg-gradient-to-t from-surface-light dark:from-surface-dark md:bg-gradient-to-r md:from-transparent md:to-surface-light md:dark:to-surface-dark"></div>
+      <!-- Editorial Dark Modal Container -->
+      <div class="relative w-full max-w-4xl bg-[#12151C] text-slate-100 border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-scale-up flex flex-col max-h-[92vh]">
+
+        <!-- Delete Confirmation Overlay -->
+        <div *ngIf="showDeleteConfirm" class="absolute inset-0 z-50 bg-[#12151C]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 animate-fade-in text-center">
+          <div class="w-12 h-12 rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center mb-4 text-red-400">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+          </div>
+          <h3 class="text-xl font-semibold tracking-tight text-white mb-2">¿Dejar de seguir esta obra?</h3>
+          <p class="text-sm text-slate-400 mb-8 max-w-sm">Se eliminará de tu biblioteca junto con tu progreso registrado.</p>
+          <div class="flex gap-3">
+            <button
+              type="button"
+              (click)="cancelDelete()"
+              [disabled]="isSubmitting"
+              class="px-5 py-2.5 rounded-xl border border-white/15 bg-white/5 hover:bg-white/10 text-sm font-medium text-slate-200 transition-colors disabled:opacity-50">
+              Cancelar
+            </button>
+            <button
+              type="button"
+              (click)="confirmDelete()"
+              [disabled]="isSubmitting"
+              class="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-sm font-semibold shadow-lg shadow-red-600/25 transition-all disabled:opacity-50 flex items-center gap-2">
+              <span *ngIf="isSubmitting" class="animate-spin h-4 w-4 border-2 border-white border-t-transparent rounded-full"></span>
+              <span>Confirmar</span>
+            </button>
+          </div>
         </div>
 
-        <!-- Details (Right Side) -->
-        <div class="w-full md:w-3/5 p-8 flex flex-col overflow-y-auto">
-          
-          <div class="mb-1">
-             <span class="px-2 py-0.5 rounded text-[10px] uppercase font-bold text-white bg-primary inline-block mb-2">
-              {{ item.type }}
-             </span>
-          </div>
+        <!-- Panoramic Backdrop Header -->
+        <div class="relative h-44 sm:h-56 w-full bg-[#0B0D12] shrink-0 overflow-hidden">
+          <img
+            *ngIf="backdropImageUrl; else fallbackBanner"
+            [src]="backdropImageUrl"
+            [alt]="item.title"
+            (error)="onBackdropError()"
+            class="w-full h-full object-cover object-center transition-transform duration-500"
+            [class.scale-105]="!hasExplicitBackdrop"
+            [class.blur-md]="!hasExplicitBackdrop"
+            [class.opacity-45]="!hasExplicitBackdrop"
+            [class.opacity-75]="hasExplicitBackdrop"
+          >
+          <ng-template #fallbackBanner>
+            <div class="w-full h-full bg-gradient-to-br from-[#1B2233] via-[#12151C] to-[#0B0D12]"></div>
+          </ng-template>
 
-          <h2 class="text-3xl font-bold text-slate-900 dark:text-white mb-2 leading-tight">{{ item.title }}</h2>
-          <p class="text-lg text-primary font-medium mb-6">{{ item.metadata.creator }} <span class="text-slate-400 mx-2">•</span> {{ item.metadata.extra_info }}</p>
+          <!-- Editorial Gradient Overlays -->
+          <div class="absolute inset-0 bg-gradient-to-t from-[#12151C] via-[#12151C]/55 to-black/30"></div>
+          <div class="absolute inset-0 bg-gradient-to-r from-[#12151C]/80 via-transparent to-transparent"></div>
 
-          <div class="prose dark:prose-invert max-w-none mb-6 text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-             <p>{{ item.description || 'Sin descripción disponible.' }}</p>
-          </div>
+          <!-- Top-Right Close Button -->
+          <button
+            type="button"
+            (click)="close.emit()"
+            aria-label="Cerrar"
+            class="absolute top-4 right-4 z-20 p-2 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 text-slate-200 hover:text-white backdrop-blur-md transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
 
-          <!-- Extra detail for series (seasons / episodes) -->
-          <div *ngIf="item.type === 'show'">
-            <div *ngIf="loadingDetails" class="mb-4 text-sm text-slate-400">
-              Cargando temporadas y episodios...
+        <!-- Scrollable Body -->
+        <div class="flex-1 overflow-y-auto px-5 sm:px-8 pb-6 -mt-20 sm:-mt-24 relative z-10 custom-scrollbar">
+
+          <!-- Overlapping Poster + Headline Metadata -->
+          <div class="flex flex-col sm:flex-row gap-5 sm:gap-6 items-start sm:items-end mb-6">
+            <div class="w-28 sm:w-36 aspect-[2/3] rounded-xl overflow-hidden shadow-2xl ring-1 ring-white/15 bg-[#191D28] shrink-0">
+              <img
+                [src]="posterImageUrl"
+                [alt]="item.title"
+                (error)="onPosterError()"
+                class="w-full h-full object-cover"
+              >
             </div>
 
-            <div *ngIf="details && !loadingDetails" class="mb-6">
-              <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-200 mb-2">
-                Temporadas y episodios
-              </h3>
-              <p class="text-xs text-slate-500 mb-3">
-                {{ details.number_of_seasons || '?' }} temporadas · {{ details.number_of_episodes || '?' }} episodios
+            <div class="flex-1 min-w-0 pt-1">
+              <div class="flex flex-wrap items-center gap-2 mb-2">
+                <span class="px-2.5 py-0.5 rounded-md text-[10px] uppercase tracking-wider font-semibold bg-primary/20 text-primary border border-primary/30">
+                  {{ getTypeLabel(item.type) }}
+                </span>
+                <span *ngIf="releaseStatusText" class="px-2.5 py-0.5 rounded-md text-[10px] uppercase tracking-wider font-medium bg-white/5 text-slate-300 border border-white/10">
+                  {{ releaseStatusText }}
+                </span>
+                <span *ngIf="displayRating !== null" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 fill-current" viewBox="0 0 20 20">
+                    <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                  </svg>
+                  {{ displayRating | number:'1.1-1' }}
+                </span>
+              </div>
+
+              <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight mb-1.5">
+                {{ item.title }}
+              </h2>
+
+              <p class="text-sm text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span *ngIf="item.metadata?.creator" class="font-medium text-slate-200">{{ item.metadata.creator }}</span>
+                <span *ngIf="item.metadata?.creator && item.metadata?.extra_info" class="text-slate-500">·</span>
+                <span *ngIf="item.metadata?.extra_info" class="text-slate-400">{{ item.metadata.extra_info }}</span>
               </p>
-              <div class="max-h-60 overflow-y-auto space-y-2 pr-1">
-                <div 
-                  *ngFor="let s of details.seasons" 
-                  class="flex flex-col bg-slate-50 dark:bg-slate-800 rounded-lg overflow-hidden">
-                  
-                  <!-- Season Header -->
-                  <div class="flex items-center justify-between text-xs px-3 py-2 font-medium cursor-pointer hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                       (click)="toggleSeason(s)">
-                    <span class="truncate">
-                       {{ s.name || ('Temporada ' + s.season_number) }}
-                    </span>
-                    <div class="flex items-center gap-2">
-                      <span *ngIf="s.loading" class="animate-spin h-3 w-3 border-2 border-primary border-t-transparent rounded-full"></span>
-                      <span class="text-slate-500">{{ s.episode_count || s.episodes?.length || '?' }} eps</span>
-                      <span class="transform transition-transform" [class.rotate-180]="s.expanded">▼</span>
-                    </div>
+            </div>
+          </div>
+
+          <!-- Synopsis -->
+          <div class="mb-6 text-sm leading-relaxed text-slate-300/90 border-l-2 border-white/10 pl-4">
+            <p class="whitespace-pre-line">{{ displayDescription || 'Sin descripción disponible.' }}</p>
+          </div>
+
+          <!-- Key Metrics & User Progress -->
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-7">
+            <!-- Total Length / Duration -->
+            <div class="p-3.5 rounded-xl bg-[#181C26] border border-white/5">
+              <span class="block text-[11px] uppercase tracking-wider text-slate-400 mb-1">
+                {{ getProgressLabel(item.type) }}
+              </span>
+              <span class="text-base font-semibold text-white">
+                {{ item.metadata.total_prog || '?' }}
+                <span *ngIf="item.metadata.total_prog" class="text-xs font-normal text-slate-400">{{ getProgressUnit(item.type) }}</span>
+              </span>
+              <span *ngIf="item.type === 'manga' && item.metadata.total_volumes" class="block text-[11px] text-slate-400 mt-0.5">
+                {{ item.metadata.total_volumes }} volúmenes
+              </span>
+            </div>
+
+            <!-- Tracking Status Selector (if tracked) -->
+            <div *ngIf="item.tracking" class="p-3.5 rounded-xl bg-[#181C26] border border-white/5">
+              <span class="block text-[11px] uppercase tracking-wider text-slate-400 mb-1.5">Estado</span>
+              <select
+                [value]="item.tracking.status"
+                (change)="updateStatus($event)"
+                class="w-full bg-[#12151C] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:outline-none focus:ring-1 focus:ring-primary">
+                <option value="pending">Pendiente</option>
+                <option value="watching">{{ getActiveStatusLabel(item.type) }}</option>
+                <option value="completed">Completado</option>
+                <option value="dropped">Abandonado</option>
+              </select>
+            </div>
+
+            <!-- Manual Progress Input (Games, Movies, Books, or Manga without synced chapters) -->
+            <div *ngIf="item.tracking && showManualProgressInput" class="p-3.5 rounded-xl bg-[#181C26] border border-white/5 col-span-2 sm:col-span-1">
+              <span class="block text-[11px] uppercase tracking-wider text-slate-400 mb-1.5">Tu Progreso</span>
+              <div class="flex items-center gap-2">
+                <input
+                  type="number"
+                  [step]="item.type === 'game' ? '0.5' : '1'"
+                  [value]="item.tracking.progress"
+                  (change)="updateManualProgress($event)"
+                  class="w-20 bg-[#12151C] border border-white/10 rounded-lg px-2.5 py-1 text-sm font-semibold text-white focus:outline-none focus:ring-1 focus:ring-primary"
+                  min="0"
+                  [attr.max]="item.type === 'game' ? null : (item.metadata.total_prog || null)"
+                >
+                <span class="text-xs text-slate-400">
+                  <ng-container *ngIf="item.type !== 'game' && item.metadata.total_prog">/ {{ item.metadata.total_prog }} </ng-container>{{ getProgressUnit(item.type) }}
+                </span>
+              </div>
+            </div>
+
+            <!-- Tracked Show / Anime / Manga Progress Summary -->
+            <div *ngIf="item.tracking && !showManualProgressInput" class="p-3.5 rounded-xl bg-[#181C26] border border-white/5">
+              <span class="block text-[11px] uppercase tracking-wider text-slate-400 mb-1">Tu Progreso</span>
+              <span class="text-base font-semibold text-white">
+                {{ item.tracking.progress }}
+                <span class="text-xs font-normal text-slate-400">
+                  / {{ item.metadata.total_prog || '?' }} {{ getProgressUnit(item.type) }}
+                </span>
+              </span>
+            </div>
+
+            <!-- User Rating Selector (if not tracked, show community note card in 3-col layout) -->
+            <div *ngIf="!item.tracking" class="p-3.5 rounded-xl bg-[#181C26] border border-white/5 col-span-1 sm:col-span-2 flex flex-col justify-center">
+              <span class="block text-[11px] uppercase tracking-wider text-slate-400 mb-1">Seguimiento</span>
+              <span class="text-xs text-slate-400">Añade esta obra a tu biblioteca para registrar progreso y puntuación.</span>
+            </div>
+          </div>
+
+          <!-- Loading Details Indicator -->
+          <div *ngIf="loadingDetails" class="flex items-center gap-3 py-4 text-sm text-slate-400">
+            <span class="animate-spin h-4 w-4 border-2 border-primary border-t-transparent rounded-full"></span>
+            <span>Cargando ficha y contenido...</span>
+          </div>
+
+          <!-- 1. SHOWS & ANIME: Seasons & Episodes -->
+          <section *ngIf="(item.type === 'show' || item.type === 'anime') && details && !loadingDetails && details.seasons?.length" class="mb-7">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 4v16M17 4v16M3 8h4m10 0h4M3 12h18M3 16h4m10 0h4M4 20h16a1 1 0 001-1V5a1 1 0 00-1-1H4a1 1 0 00-1 1v14a1 1 0 001 1z" />
+                </svg>
+                <h3 class="text-sm font-semibold tracking-wide text-white uppercase">Temporadas y episodios</h3>
+              </div>
+              <span class="text-xs text-slate-400">
+                {{ details.number_of_seasons || details.seasons.length }} temp · {{ details.number_of_episodes || item.metadata.total_prog || '?' }} eps
+              </span>
+            </div>
+
+            <div class="max-h-72 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
+              <div *ngFor="let s of details.seasons" class="bg-[#181C26] border border-white/5 rounded-xl overflow-hidden">
+                <div
+                  (click)="toggleSeason(s)"
+                  class="flex items-center justify-between text-xs px-4 py-3 font-medium cursor-pointer hover:bg-white/5 transition-colors">
+                  <span class="truncate text-slate-100">
+                    {{ s.name || ('Temporada ' + s.season_number) }}
+                  </span>
+                  <div class="flex items-center gap-2.5 shrink-0">
+                    <span *ngIf="s.loading" class="animate-spin h-3.5 w-3.5 border-2 border-primary border-t-transparent rounded-full"></span>
+                    <span class="text-slate-400">{{ s.episode_count || s.episodes?.length || '?' }} eps</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-slate-400 transition-transform duration-200" [class.rotate-180]="s.expanded" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                    </svg>
                   </div>
+                </div>
 
-                  <!-- Season actions -->
-                  <div *ngIf="s.expanded && s.episodes?.length > 0" class="flex items-center justify-between px-3 py-1 text-[11px] bg-slate-100 dark:bg-slate-900/60">
-                    <span class="text-slate-500">
-                      {{ s.episodes.length }} episodios
+                <div *ngIf="s.expanded && s.episodes?.length > 0" class="flex items-center justify-between px-4 py-2 text-[11px] bg-[#12151C]/70 border-t border-white/5">
+                  <span class="text-slate-400">{{ s.episodes.length }} episodios</span>
+                  <button
+                    *ngIf="item.tracking"
+                    type="button"
+                    (click)="markSeasonWatched(s, $event)"
+                    class="px-2.5 py-1 rounded-lg bg-primary/15 text-primary hover:bg-primary/25 text-[11px] font-medium transition-colors">
+                    Marcar temporada vista
+                  </button>
+                </div>
+
+                <div *ngIf="s.expanded && s.episodes?.length > 0" class="border-t border-white/5 divide-y divide-white/5">
+                  <div *ngFor="let ep of s.episodes" class="flex items-center gap-3 px-4 py-2.5 text-xs hover:bg-white/[0.03] transition-colors">
+                    <img
+                      *ngIf="ep.thumbnail || item.cover_url"
+                      [src]="ep.thumbnail || item.cover_url || 'assets/placeholder-portrait.svg'"
+                      [alt]="ep.title"
+                      class="w-12 h-8 rounded object-cover shrink-0 bg-[#12151C]"
+                    >
+                    <input
+                      *ngIf="item.tracking"
+                      type="checkbox"
+                      [checked]="ep.watched"
+                      (change)="toggleEpisode(ep, s)"
+                      class="w-4 h-4 rounded border-white/20 bg-[#12151C] text-primary focus:ring-primary cursor-pointer"
+                    >
+                    <span class="text-slate-500 font-mono w-6 text-right shrink-0">{{ ep.episode_number }}</span>
+                    <span class="truncate flex-1 text-slate-200" [class.line-through]="ep.watched && item.tracking" [class.text-slate-500]="ep.watched && item.tracking">
+                      {{ ep.title }}
                     </span>
-                    <button 
-                      *ngIf="item?.tracking"
-                      (click)="markSeasonWatched(s, $event)"
-                      class="px-2 py-1 rounded-full bg-primary/10 text-primary hover:bg-primary/20 text-[10px] font-semibold">
-                      Marcar temporada vista
-                    </button>
-                  </div>
-
-                  <!-- Episodes List (if available and expanded) -->
-                  <div *ngIf="s.expanded && s.episodes?.length > 0" class="border-t border-slate-200 dark:border-slate-700">
-                    <div *ngFor="let ep of s.episodes" 
-                         class="flex items-center gap-3 px-3 py-2 text-xs hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors">
-
-                      <!-- Episode thumbnail -->
-                      <img
-                        *ngIf="item"
-                        [src]="ep.thumbnail || item.cover_url || 'assets/placeholder-portrait.svg'"
-                        [alt]="ep.title"
-                        class="w-10 h-10 rounded object-cover flex-shrink-0"
-                      >
-                      
-                      <!-- Checkbox (only if tracked) -->
-                      <input 
-                        *ngIf="item.tracking"
-                        type="checkbox" 
-                        [checked]="ep.watched"
-                        (change)="toggleEpisode(ep, s)"
-                        class="w-4 h-4 rounded border-slate-300 text-primary focus:ring-primary cursor-pointer"
-                      >
-                      
-                      <span class="text-slate-400 font-mono w-6 text-right">{{ ep.episode_number }}</span>
-                      <span class="truncate flex-1" [class.line-through]="ep.watched && item.tracking" [class.text-slate-400]="ep.watched && item.tracking">
-                        {{ ep.title }}
-                      </span>
-                    </div>
                   </div>
                 </div>
               </div>
             </div>
-          </div>
+          </section>
 
-          <div class="grid grid-cols-2 gap-4 mb-8">
-             <div class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800">
-                <span class="block text-xs uppercase text-slate-400 mb-1">
-                    {{ item.type === 'movie' ? 'Duración' : (item.type === 'game' ? 'Tiempo Estimado' : (item.type === 'book' ? 'Páginas' : 'Episodios')) }}
-                </span>
-                <span class="font-bold text-slate-700 dark:text-slate-200">
-                    {{ item.metadata.total_prog || '?' }} 
-                    {{ item.type === 'movie' ? 'min' : (item.type === 'game' ? 'h' : '') }}
-                </span>
-             </div>
-             
-             <!-- Progress Input (For Non-Shows or Manual Override) -->
-             <div *ngIf="item.tracking && item.type !== 'show'" class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800 flex flex-col justify-center">
-                <span class="block text-xs uppercase text-slate-400 mb-1">Tu Progreso</span>
-                <div class="flex items-center gap-2">
-                   <input 
-                      type="number" 
-                      [value]="item.tracking.progress" 
-                      (change)="updateManualProgress($event)"
-                      class="w-20 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 text-sm font-bold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-primary"
-                      min="0"
-                      [max]="item.metadata.total_prog || 99999"
-                   >
-                   <span class="text-xs text-slate-500">
-                      / {{ item.metadata.total_prog || '?' }} {{ item.type === 'movie' ? 'min' : (item.type === 'game' ? '%' : 'pgs') }}
-                   </span>
+          <!-- 2. GAMES: Nested DLCs / Expansions -->
+          <section *ngIf="item.type === 'game' && !loadingDetails && dlcs.length > 0" class="mb-7">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 4a2 2 0 114 0v1a1 1 0 001 1h3a1 1 0 011 1v3a1 1 0 01-1 1h-1a2 2 0 100 4h1a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1v-1a2 2 0 10-4 0v1a1 1 0 01-1 1H7a1 1 0 01-1-1v-3a1 1 0 00-1-1H4a2 2 0 110-4h1a1 1 0 001-1V7a1 1 0 011-1h3a1 1 0 001-1V4z" />
+                </svg>
+                <h3 class="text-sm font-semibold tracking-wide text-white uppercase">DLCs y Expansiones</h3>
+              </div>
+              <span class="text-xs text-slate-400">{{ dlcs.length }} contenidos</span>
+            </div>
+
+            <div class="space-y-2 max-h-64 overflow-y-auto pr-1 custom-scrollbar">
+              <div
+                *ngFor="let dlc of dlcs"
+                class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-xl bg-[#181C26] border border-white/5 hover:border-white/10 transition-colors">
+                <div class="flex items-center gap-3 min-w-0">
+                  <img
+                    [src]="dlc.cover_url || item.cover_url || 'assets/placeholder-portrait.svg'"
+                    [alt]="dlc.title"
+                    class="w-10 h-13 rounded-lg object-cover shrink-0 bg-[#12151C]"
+                  >
+                  <div class="min-w-0">
+                    <div class="flex items-center gap-2 mb-0.5">
+                      <span class="px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider font-semibold bg-white/10 text-slate-300">
+                        {{ getDlcTypeLabel(dlc.dlc_type) }}
+                      </span>
+                      <span *ngIf="dlc.release_date" class="text-[11px] text-slate-500">
+                        {{ dlc.release_date.slice(0, 4) }}
+                      </span>
+                    </div>
+                    <p class="text-xs sm:text-sm font-medium text-slate-100 truncate">{{ dlc.title }}</p>
+                  </div>
                 </div>
-             </div>
 
-             <!-- Placeholder for Rating (Moved if input is shown) -->
-             <div *ngIf="!item.tracking || item.type === 'show'" class="p-4 rounded-xl bg-slate-50 dark:bg-slate-800">
-                <span class="block text-xs uppercase text-slate-400 mb-1">Nota</span>
-                <span class="font-bold text-slate-700 dark:text-slate-200">
-                    {{ (item.metadata['rating'] || item.tracking?.rating) ? (item.metadata['rating'] || item.tracking?.rating | number:'1.1-1') : 'N/A' }}
-                </span>
-             </div>
-          </div>
+                <!-- Segmented DLC Status Toggle (only when game is tracked & DLC persisted) -->
+                <div *ngIf="item.tracking && dlc.id" class="flex items-center gap-1 bg-[#12151C] p-1 rounded-lg border border-white/5 shrink-0 self-end sm:self-auto">
+                  <button
+                    *ngFor="let opt of dlcStatusOptions"
+                    type="button"
+                    (click)="setDlcStatus(dlc, opt.value)"
+                    [disabled]="updatingDlcIds.has(dlc.id!)"
+                    class="px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors disabled:opacity-50"
+                    [ngClass]="(dlc.status || 'pending') === opt.value ? opt.activeClass : 'text-slate-400 hover:text-slate-200'">
+                    {{ opt.label }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
 
-          <div class="mt-auto pt-4 border-t border-slate-100 dark:border-slate-800 flex gap-4">
-             
-             <button 
-                (click)="toggleTrack()"
-                class="flex-1 py-3 px-6 rounded-xl font-bold shadow-lg transition-all active:scale-95 flex justify-center items-center gap-2"
-                [ngClass]="item.tracking ? 'bg-slate-200 dark:bg-slate-700 hover:bg-red-100 dark:hover:bg-red-900/30 text-slate-700 dark:text-slate-200 hover:text-red-600 dark:hover:text-red-400' : 'bg-primary hover:bg-primary-dark text-white shadow-primary/30'">
-                <span>{{ item.tracking ? 'Dejar de seguir' : 'Añadir a Biblioteca' }}</span>
-             </button>
-             
-             <button class="py-3 px-4 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
-                Compartir
-             </button>
+          <!-- 3. MANGA: Chapters Checklist -->
+          <section *ngIf="item.type === 'manga' && !loadingDetails && (chapters.length > 0 || item.tracking)" class="mb-7">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                </svg>
+                <h3 class="text-sm font-semibold tracking-wide text-white uppercase">Capítulos</h3>
+              </div>
+              <span *ngIf="chapters.length > 0" class="text-xs text-slate-400">
+                {{ readChaptersCount }} / {{ chapters.length }} leídos
+              </span>
+            </div>
 
-          </div>
+            <div *ngIf="chapters.length > 0; else noMangaChapters" class="bg-[#181C26] border border-white/5 rounded-xl overflow-hidden">
+              <div class="max-h-72 overflow-y-auto divide-y divide-white/5 custom-scrollbar">
+                <label
+                  *ngFor="let ch of visibleChapters; trackBy: trackByChapterId"
+                  class="flex items-center gap-3 px-4 py-2.5 text-xs hover:bg-white/[0.03] transition-colors cursor-pointer">
+                  <input
+                    *ngIf="item.tracking"
+                    type="checkbox"
+                    [checked]="ch.read"
+                    (change)="toggleChapter(ch)"
+                    class="w-4 h-4 rounded border-white/20 bg-[#12151C] text-primary focus:ring-primary cursor-pointer"
+                  >
+                  <span class="font-mono text-slate-400 w-10 shrink-0">#{{ ch.chapter_number }}</span>
+                  <span *ngIf="ch.volume_number" class="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-slate-300 shrink-0">
+                    Vol. {{ ch.volume_number }}
+                  </span>
+                  <span class="truncate flex-1 text-slate-200" [class.line-through]="ch.read" [class.text-slate-500]="ch.read">
+                    {{ ch.title || ('Capítulo ' + ch.chapter_number) }}
+                  </span>
+                </label>
+              </div>
 
+              <div *ngIf="chapters.length > visibleChaptersLimit" class="px-4 py-2.5 border-t border-white/5 bg-[#12151C]/60 flex justify-center">
+                <button
+                  type="button"
+                  (click)="showMoreChapters()"
+                  class="text-xs font-medium text-primary hover:underline">
+                  Mostrar más capítulos ({{ chapters.length - visibleChaptersLimit }} restantes)
+                </button>
+              </div>
+            </div>
+
+            <ng-template #noMangaChapters>
+              <p class="text-xs text-slate-400 bg-[#181C26] border border-white/5 rounded-xl p-3.5">
+                Este manga aún no tiene capítulos listados en el catálogo. Puedes actualizar tu progreso manualmente arriba.
+              </p>
+            </ng-template>
+          </section>
+
+          <!-- 4. RELATED WORKS: Sequels, Prequels, Spin-offs & Franchise -->
+          <section *ngIf="!loadingDetails && relations.length > 0" class="mb-2">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+                </svg>
+                <h3 class="text-sm font-semibold tracking-wide text-white uppercase">Secuelas, precuelas y spin-offs</h3>
+              </div>
+              <span class="text-xs text-slate-400">{{ relations.length }} obras</span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div
+                *ngFor="let rel of relations"
+                class="flex items-center gap-3 p-2.5 rounded-xl bg-[#181C26] border border-white/5 hover:border-white/15 transition-colors">
+                <img
+                  [src]="rel.cover_url || 'assets/placeholder-portrait.svg'"
+                  [alt]="rel.title"
+                  class="w-12 h-16 rounded-lg object-cover shrink-0 bg-[#12151C]"
+                >
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-center gap-1.5 mb-1">
+                    <span class="px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider font-semibold bg-primary/15 text-primary">
+                      {{ getRelationLabel(rel.relation_type) }}
+                    </span>
+                    <span class="text-[10px] text-slate-500 uppercase">{{ getTypeLabel(rel.type) }}</span>
+                  </div>
+                  <p class="text-xs font-medium text-slate-100 truncate" [title]="rel.title">{{ rel.title }}</p>
+                  <p *ngIf="rel.release_date" class="text-[11px] text-slate-500 mt-0.5">{{ rel.release_date.slice(0, 4) }}</p>
+                </div>
+
+                <button
+                  type="button"
+                  (click)="trackRelatedItem(rel)"
+                  [disabled]="addingRelationIds.has(rel.external_id) || addedRelationIds.has(rel.external_id)"
+                  class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 flex items-center gap-1.5 disabled:opacity-60"
+                  [ngClass]="addedRelationIds.has(rel.external_id)
+                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                    : 'bg-white/10 hover:bg-primary text-white border border-white/10 hover:border-primary'">
+                  <span *ngIf="addingRelationIds.has(rel.external_id)" class="animate-spin h-3 w-3 border-2 border-current border-t-transparent rounded-full"></span>
+                  <svg *ngIf="!addingRelationIds.has(rel.external_id) && !addedRelationIds.has(rel.external_id)" xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                  </svg>
+                  <svg *ngIf="addedRelationIds.has(rel.external_id)" xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
+                  </svg>
+                  <span>{{ addedRelationIds.has(rel.external_id) ? 'Añadido' : 'Añadir' }}</span>
+                </button>
+              </div>
+            </div>
+          </section>
+
+        </div>
+
+        <!-- Sticky Footer Action Bar -->
+        <div class="px-5 sm:px-8 py-4 border-t border-white/10 bg-[#12151C] shrink-0 flex items-center gap-3">
+          <button
+            type="button"
+            (click)="toggleTrack()"
+            [disabled]="isSubmitting"
+            class="flex-1 py-3 px-6 rounded-xl text-sm font-semibold transition-all active:scale-[0.99] flex justify-center items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+            [ngClass]="item.tracking
+              ? 'bg-white/10 hover:bg-red-500/20 text-slate-200 hover:text-red-300 border border-white/10 hover:border-red-500/30'
+              : 'bg-primary hover:bg-primary-dark text-white shadow-lg shadow-primary/25'">
+            <span *ngIf="isSubmitting" class="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full"></span>
+            <span>{{ isSubmitting ? 'Guardando...' : (item.tracking ? 'Dejar de seguir' : 'Añadir a Biblioteca') }}</span>
+          </button>
+
+          <button
+            type="button"
+            (click)="shareItem()"
+            class="py-3 px-4 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm font-medium text-slate-200 transition-colors flex items-center gap-2">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+            </svg>
+            <span class="hidden sm:inline">Compartir</span>
+          </button>
         </div>
 
       </div>
@@ -203,10 +465,15 @@ import { SupabaseService } from '../../../core/supabase.service';
   `,
    styles: [`
     .animate-fade-in { animation: fadeIn 0.2s ease-out; }
-    .animate-scale-up { animation: scaleUp 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
-    
+    .animate-scale-up { animation: scaleUp 0.28s cubic-bezier(0.16, 1, 0.3, 1); }
+
     @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-    @keyframes scaleUp { from { opacity: 0; transform: scale(0.95) translateY(10px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+    @keyframes scaleUp { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+
+    .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 9999px; }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.25); }
   `]
 })
 export class MediaDetailModalComponent {
@@ -215,7 +482,7 @@ export class MediaDetailModalComponent {
    @Input()
    set item(value: UniversalMediaItem | null) {
       this._item = value;
-      this.details = null;
+      this.resetState();
 
       if (value) {
          this.loadDetails(value);
@@ -225,6 +492,7 @@ export class MediaDetailModalComponent {
    get item(): UniversalMediaItem | null {
       return this._item;
    }
+
    @Output() close = new EventEmitter<void>();
    @Output() statusUpdated = new EventEmitter<void>();
 
@@ -233,11 +501,165 @@ export class MediaDetailModalComponent {
    toast = inject(ToastService);
 
    details: any = null;
+   dlcs: MediaDlc[] = [];
+   chapters: MediaChapter[] = [];
+   relations: MediaRelation[] = [];
+
    loadingDetails = false;
+   isSubmitting = false;
    showDeleteConfirm = false;
+   backdropFailed = false;
+   posterFailed = false;
+
+   visibleChaptersLimit = 100;
+   addingRelationIds = new Set<string>();
+   addedRelationIds = new Set<string>();
+   updatingDlcIds = new Set<string>();
+
+   readonly dlcStatusOptions: { value: DlcStatus; label: string; activeClass: string }[] = [
+      { value: 'pending', label: 'Pendiente', activeClass: 'bg-white/15 text-white' },
+      { value: 'playing', label: 'Jugando', activeClass: 'bg-primary text-white' },
+      { value: 'completed', label: 'Completado', activeClass: 'bg-emerald-500/25 text-emerald-300' }
+   ];
+
+   private resetState() {
+      this.details = null;
+      this.dlcs = [];
+      this.chapters = [];
+      this.relations = [];
+      this.loadingDetails = false;
+      this.isSubmitting = false;
+      this.showDeleteConfirm = false;
+      this.backdropFailed = false;
+      this.posterFailed = false;
+      this.visibleChaptersLimit = 100;
+      this.addingRelationIds.clear();
+      this.addedRelationIds.clear();
+      this.updatingDlcIds.clear();
+   }
+
+   get hasExplicitBackdrop(): boolean {
+      if (this.backdropFailed) return false;
+      return Boolean(this.details?.backdrop_url || this.item?.backdrop_url);
+   }
+
+   get backdropImageUrl(): string | null {
+      if (this.backdropFailed) return null;
+      return this.details?.backdrop_url || this.item?.backdrop_url || this.posterImageUrl;
+   }
+
+   get posterImageUrl(): string {
+      if (this.posterFailed) return 'assets/placeholder-portrait.svg';
+      return this.details?.cover_url || this.item?.cover_url || 'assets/placeholder-portrait.svg';
+   }
+
+   get displayDescription(): string | null {
+      return this.details?.description || this.item?.description || null;
+   }
+
+   get displayRating(): number | null {
+      const val = this.item?.tracking?.rating ?? this.details?.metadata?.rating ?? this.item?.metadata?.rating;
+      return typeof val === 'number' && val > 0 ? val : null;
+   }
+
+   get releaseStatusText(): string | null {
+      return this.details?.metadata?.release_status || this.item?.metadata?.release_status || null;
+   }
+
+   get showManualProgressInput(): boolean {
+      if (!this.item?.tracking) return false;
+      if (this.item.type === 'show' || this.item.type === 'anime') return false;
+      if (this.item.type === 'manga' && this.chapters.length > 0) return false;
+      return true;
+   }
+
+   get visibleChapters(): MediaChapter[] {
+      return this.chapters.slice(0, this.visibleChaptersLimit);
+   }
+
+   get readChaptersCount(): number {
+      return this.chapters.filter((ch) => ch.read).length;
+   }
+
+   onBackdropError() {
+      this.backdropFailed = true;
+   }
+
+   onPosterError() {
+      this.posterFailed = true;
+   }
+
+   showMoreChapters() {
+      this.visibleChaptersLimit += 100;
+   }
+
+   trackByChapterId(_: number, ch: MediaChapter): string {
+      return ch.id;
+   }
+
+   getTypeLabel(type: MediaType): string {
+      const labels: Record<MediaType, string> = {
+         game: 'Videojuego',
+         show: 'Serie',
+         movie: 'Película',
+         anime: 'Anime',
+         book: 'Libro',
+         manga: 'Manga'
+      };
+      return labels[type] || type;
+   }
+
+   getProgressLabel(type: MediaType): string {
+      const labels: Record<MediaType, string> = {
+         game: 'Tiempo Estimado',
+         show: 'Episodios',
+         anime: 'Episodios',
+         movie: 'Duración',
+         book: 'Páginas',
+         manga: 'Capítulos'
+      };
+      return labels[type] || 'Total';
+   }
+
+   getProgressUnit(type: MediaType): string {
+      const units: Record<MediaType, string> = {
+         game: 'h',
+         show: 'eps',
+         anime: 'eps',
+         movie: 'min',
+         book: 'págs',
+         manga: 'caps'
+      };
+      return units[type] || '';
+   }
+
+   getActiveStatusLabel(type: MediaType): string {
+      if (type === 'game') return 'Jugando';
+      if (type === 'book' || type === 'manga') return 'Leyendo';
+      return 'Viendo';
+   }
+
+   getDlcTypeLabel(dlcType: DlcType): string {
+      if (dlcType === 'expansion') return 'Expansión';
+      if (dlcType === 'season_pass') return 'Season Pass';
+      return 'DLC';
+   }
+
+   getRelationLabel(relType: RelationType): string {
+      const labels: Record<RelationType, string> = {
+         sequel: 'Secuela',
+         prequel: 'Precuela',
+         spinoff: 'Spin-off',
+         adaptation: 'Adaptación',
+         remake: 'Remake',
+         same_franchise: 'Franquicia',
+         recommendation: 'Relacionado'
+      };
+      return labels[relType] || 'Relacionado';
+   }
 
    async toggleTrack() {
-      if (!this.item) return;
+      if (!this.item || this.isSubmitting) return;
 
       const { data: { session } } = await this.supabase.client.auth.getSession();
       if (!session?.user) {
@@ -245,52 +667,75 @@ export class MediaDetailModalComponent {
          return;
       }
 
-      // If already tracking -> Request Confirmation
       if (this.item.tracking) {
          this.showDeleteConfirm = true;
          return;
       }
 
-      // If NOT tracking -> Add
-      this.mediaService.trackItem(session.user.id, this.item)
-         .then(async (res: any) => {
-            this.toast.success(`Seguido ${this.item!.title}`);
-
-            // Manually recreate tracking object to update UI immediately
-            if (this.item && res && res.tracking_id) {
-               this.item.tracking = {
-                  id: res.tracking_id,
-                  status: 'pending',
-                  progress: 0,
-                  rating: null
-               };
+      this.isSubmitting = true;
+      try {
+         const itemToTrack: UniversalMediaItem = {
+            ...this.item,
+            backdrop_url: this.details?.backdrop_url ?? this.item.backdrop_url ?? null,
+            description: this.details?.description ?? this.item.description ?? null,
+            metadata: {
+               ...this.item.metadata,
+               total_prog: this.details?.metadata?.total_prog ?? this.item.metadata?.total_prog ?? 0,
+               total_volumes: this.details?.metadata?.volumes ?? this.item.metadata?.total_volumes ?? null
             }
+         };
 
-            this.statusUpdated.emit();
-            // We dont close the modal so user can interact
-         })
-         .catch(e => {
-            console.error(e);
-            this.toast.error('Error al añadir.');
-         });
+         const res = await this.mediaService.trackItem(session.user.id, itemToTrack);
+         const trackingId = res?.data?.tracking_id;
+         const catalogId = res?.data?.catalog_id;
+
+         if (res?.error || !trackingId) {
+            throw res?.error || new Error('No se recibió tracking_id');
+         }
+
+         this.item.tracking = {
+            id: trackingId,
+            status: 'pending',
+            progress: 0,
+            rating: null
+         };
+
+         this.toast.success(`${this.item.title} añadido a tu biblioteca`);
+         this.statusUpdated.emit();
+
+         // Sincronizar detalle en catálogo si es show/anime/manga/game para activar checklist/DLCs
+         if (catalogId && ['show', 'anime', 'manga', 'game'].includes(this.item.type)) {
+            await this.invokeCatalogSync(this.item.type, catalogId, this.item.external_id || this.item.id);
+            await this.loadDetails(this.item);
+         }
+      } catch (e) {
+         console.error('Error al añadir a biblioteca:', e);
+         this.toast.error('Error al añadir a la biblioteca.');
+      } finally {
+         this.isSubmitting = false;
+      }
    }
 
    async confirmDelete() {
-      if (!this.item?.tracking) return;
+      if (!this.item?.tracking || this.isSubmitting) return;
 
-      this.mediaService.deleteTracking(this.item.tracking.id)
-         .then(() => {
-            this.toast.success('Eliminado de la biblioteca');
-            if (this.item) this.item.tracking = undefined;
-            this.showDeleteConfirm = false;
-            this.statusUpdated.emit();
-            this.close.emit();
-         })
-         .catch((e: any) => {
-            console.error(e);
-            this.toast.error('Error al eliminar');
-            this.showDeleteConfirm = false;
-         });
+      this.isSubmitting = true;
+      try {
+         const { error } = await this.mediaService.deleteTracking(this.item.tracking.id);
+         if (error) throw error;
+
+         this.toast.success('Eliminado de la biblioteca');
+         if (this.item) this.item.tracking = null;
+         this.showDeleteConfirm = false;
+         this.statusUpdated.emit();
+         this.close.emit();
+      } catch (e) {
+         console.error('Error al eliminar:', e);
+         this.toast.error('Error al eliminar');
+         this.showDeleteConfirm = false;
+      } finally {
+         this.isSubmitting = false;
+      }
    }
 
    cancelDelete() {
@@ -300,11 +745,13 @@ export class MediaDetailModalComponent {
    async loadDetails(item: UniversalMediaItem) {
       this.loadingDetails = true;
       this.details = null;
+      this.dlcs = [];
+      this.chapters = [];
+      this.relations = [];
 
       try {
-         // 1. Try loading from DB first (if tracked)
          if (item.tracking) {
-            const dbData = await this.loadDetailsFromDB(item.tracking.id);
+            const dbData = await this.loadDetailsFromDB(item);
             if (dbData) {
                this.details = dbData;
                this.loadingDetails = false;
@@ -312,160 +759,316 @@ export class MediaDetailModalComponent {
             }
          }
 
-         // 2. Fallback to API Function (stateless)
-         const idToUse = item.external_id || item.id;
-         const { data, error }: any = await this.supabase.client.functions.invoke('media-details', {
-            body: { type: item.type, external_id: idToUse }
-         });
-
-         if (error) {
-            console.error('Error al cargar detalles', error);
-            return;
+         const remoteData = await this.fetchMediaDetails(item.type, item.external_id || item.id);
+         if (remoteData) {
+            this.applyRemoteMetadata(item, remoteData);
+            this.details = remoteData;
          }
-
-         if (data) {
-            // If we got metadata updates
-            if (item.metadata) {
-               if (data.metadata?.total_prog) {
-                  item.metadata.total_prog = data.metadata.total_prog;
-               }
-               if (data.metadata?.extra_info) {
-                  item.metadata.extra_info = data.metadata.extra_info;
-               }
-            }
-
-            // For shows
-            if (item.type === 'show' && data.seasons) {
-               data.seasons.forEach((s: any) => s.expanded = false);
-            }
-
-            this.details = data;
-         }
-
       } catch (e) {
-         console.error('Error al invocar media-details', e);
+         console.error('Error al cargar detalles:', e);
       } finally {
          this.loadingDetails = false;
       }
    }
 
-   private async loadDetailsFromDB(trackingId: string): Promise<any> {
+   private async fetchMediaDetails(type: MediaType, externalId: string, seasonNumber?: number): Promise<any> {
+      const body: Record<string, unknown> = { type, external_id: externalId };
+      if (seasonNumber !== undefined) {
+         body['season_number'] = seasonNumber;
+      }
+
+      const { data: res, error }: any = await this.supabase.client.functions.invoke('media-details', {
+         body
+      });
+
+      if (error) {
+         console.error('Error al invocar media-details:', error);
+         return null;
+      }
+
+      // La Edge Function media-details devuelve { data: { ... } }
+      return res?.data ?? null;
+   }
+
+   private applyRemoteMetadata(item: UniversalMediaItem, remoteData: any) {
+      if (remoteData.backdrop_url && !item.backdrop_url) {
+         item.backdrop_url = remoteData.backdrop_url;
+      }
+      if (remoteData.description && !item.description) {
+         item.description = remoteData.description;
+      }
+      if (item.metadata) {
+         if (remoteData.metadata?.total_prog) {
+            item.metadata.total_prog = remoteData.metadata.total_prog;
+         }
+         if (remoteData.metadata?.extra_info) {
+            item.metadata.extra_info = remoteData.metadata.extra_info;
+         }
+         if (remoteData.metadata?.volumes && !item.metadata.total_volumes) {
+            item.metadata.total_volumes = remoteData.metadata.volumes;
+         }
+         if (remoteData.metadata?.release_status && !item.metadata.release_status) {
+            item.metadata.release_status = remoteData.metadata.release_status;
+         }
+      }
+
+      if ((item.type === 'show' || item.type === 'anime') && Array.isArray(remoteData.seasons)) {
+         remoteData.seasons.forEach((s: any) => (s.expanded = false));
+      }
+
+      if (Array.isArray(remoteData.dlcs)) {
+         this.dlcs = remoteData.dlcs;
+      }
+
+      if (Array.isArray(remoteData.relations)) {
+         this.relations = remoteData.relations;
+      }
+   }
+
+   private async invokeCatalogSync(type: MediaType, catalogId: string, externalId: string) {
+      const payload: Record<string, string> = {
+         external_id: externalId,
+         type
+      };
+
+      if (type === 'show' || type === 'anime') {
+         payload['show_id'] = catalogId;
+         payload['provider'] = type === 'anime' ? 'anilist' : 'tmdb';
+      } else if (type === 'manga') {
+         payload['book_id'] = catalogId;
+         payload['provider'] = 'anilist';
+      } else if (type === 'game') {
+         payload['game_id'] = catalogId;
+         payload['provider'] = 'igdb';
+      }
+
+      try {
+         await this.supabase.client.functions.invoke('sync-show-details', { body: payload });
+      } catch (e) {
+         console.error('Error sincronizando catálogo:', e);
+      }
+   }
+
+   private async loadDetailsFromDB(item: UniversalMediaItem): Promise<any> {
+      const trackingId = item.tracking?.id;
+      if (!trackingId) return null;
+
       const userId = (await this.supabase.client.auth.getSession()).data.session?.user?.id;
       if (!userId) return null;
 
-      if (this.item?.type === 'show') {
-         const { data: trackData } = await (this.supabase.client
-            .from('user_media_items') as any)
-            .select('show_id, show:catalog_shows(total_seasons, total_episodes)')
+      const extId = item.external_id || item.id;
+
+      // 1. Shows & Anime
+      if (item.type === 'show' || item.type === 'anime') {
+         const { data: trackData } = await this.supabase.client
+            .from('user_media_items')
+            .select('show_id, show:catalog_shows(total_seasons, total_episodes, backdrop_url, description, release_status)')
             .eq('id', trackingId)
             .single();
 
-         if (!trackData?.show_id) return null;
-         const showId = trackData.show_id;
+         const showId = trackData?.show_id;
+         if (!showId) return null;
          const showMeta = trackData.show as any;
 
-         let { data: seasons } = await (this.supabase.client
-            .from('catalog_seasons') as any)
-            .select(`
-                   *,
-                   episodes:catalog_episodes(
-                       *,
-                       user_episodes(watched, id)
-                   )
-               `)
-            .eq('show_id', showId)
-            .order('season_number');
-
-         // Si aún no hay temporadas en BBDD, sincronizamos contra TMDB y reintentamos
+         let seasons = await this.fetchSeasonsFromDB(showId);
          if (!seasons || seasons.length === 0) {
-            try {
-               await this.supabase.client.functions.invoke('sync-show-details', {
-                  body: {
-                     show_id: showId,
-                     external_id: this.item?.external_id || this.item?.id
-                  }
-               });
-
-               const retry = await (this.supabase.client
-                  .from('catalog_seasons') as any)
-                  .select(`
-                         *,
-                         episodes:catalog_episodes(
-                             *,
-                             user_episodes(watched, id)
-                         )
-                     `)
-                  .eq('show_id', showId)
-                  .order('season_number');
-
-               seasons = retry.data;
-            } catch (e) {
-               console.error('Error sincronizando temporadas', e);
-            }
+            await this.invokeCatalogSync(item.type, showId, extId);
+            seasons = await this.fetchSeasonsFromDB(showId);
          }
 
-         if (!seasons || seasons.length === 0) return null;
+         this.relations = await this.mediaService.getMediaRelations(extId);
+         if (this.relations.length === 0) {
+            const remote = await this.fetchMediaDetails(item.type, extId);
+            if (remote?.relations) this.relations = remote.relations;
+            if (remote?.backdrop_url && !showMeta?.backdrop_url) item.backdrop_url = remote.backdrop_url;
+         }
+
+         if (!seasons || seasons.length === 0) {
+            return {
+               show_id: showId,
+               backdrop_url: showMeta?.backdrop_url ?? item.backdrop_url ?? null,
+               description: showMeta?.description ?? item.description ?? null,
+               metadata: { release_status: showMeta?.release_status ?? null },
+               seasons: []
+            };
+         }
 
          return {
-            number_of_seasons: showMeta.total_seasons,
-            number_of_episodes: showMeta.total_episodes,
+            show_id: showId,
+            backdrop_url: showMeta?.backdrop_url ?? item.backdrop_url ?? null,
+            description: showMeta?.description ?? item.description ?? null,
+            metadata: { release_status: showMeta?.release_status ?? null },
+            number_of_seasons: showMeta?.total_seasons ?? seasons.length,
+            number_of_episodes: showMeta?.total_episodes ?? item.metadata.total_prog,
             seasons: seasons.map((s: any) => ({
                id: s.id,
+               show_id: showId,
                name: s.title,
                season_number: s.season_number,
                episode_count: s.episode_count,
                expanded: false,
-               episodes: (s.episodes || []).map((e: any) => {
-                  const userEp = e.user_episodes?.[0];
-                  const thumbnail = e.still_path
-                     ? `https://image.tmdb.org/t/p/w185${e.still_path}`
-                     : (this.item?.cover_url || null);
-                  return {
-                     id: e.id,
-                     episode_number: e.episode_number,
-                     title: e.title,
-                     watched: !!userEp?.watched,
-                     user_episode_id: userEp?.id,
-                     thumbnail
-                  };
-               }).sort((a: any, b: any) => a.episode_number - b.episode_number)
+               episodes: (s.episodes || [])
+                  .map((e: any) => {
+                     const userEp = e.user_episodes?.[0];
+                     const thumbnail = e.still_path
+                        ? `https://image.tmdb.org/t/p/w185${e.still_path}`
+                        : (item.cover_url || null);
+                     return {
+                        id: e.id,
+                        show_id: e.show_id || showId,
+                        episode_number: e.episode_number,
+                        title: e.title,
+                        watched: !!userEp?.watched,
+                        user_episode_id: userEp?.id,
+                        thumbnail
+                     };
+                  })
+                  .sort((a: any, b: any) => a.episode_number - b.episode_number)
             }))
          };
       }
-      return null;
+
+      // 2. Games (DLCs + Relations)
+      if (item.type === 'game') {
+         const { data: trackData } = await this.supabase.client
+            .from('user_media_items')
+            .select('game_id, game:catalog_games(id, external_id, backdrop_url, description, time_to_beat, release_status)')
+            .eq('id', trackingId)
+            .single();
+
+         const gameId = trackData?.game_id;
+         if (!gameId) return null;
+         const gameMeta = trackData.game as any;
+
+         let gameDlcs = await this.mediaService.getGameDlcs(gameId, userId);
+         let dbRelations = await this.mediaService.getMediaRelations(extId);
+
+         if (gameDlcs.length === 0 && dbRelations.length === 0) {
+            await this.invokeCatalogSync('game', gameId, extId);
+            [gameDlcs, dbRelations] = await Promise.all([
+               this.mediaService.getGameDlcs(gameId, userId),
+               this.mediaService.getMediaRelations(extId)
+            ]);
+         }
+
+         this.dlcs = gameDlcs;
+         this.relations = dbRelations;
+
+         return {
+            game_id: gameId,
+            backdrop_url: gameMeta?.backdrop_url ?? item.backdrop_url ?? null,
+            description: gameMeta?.description ?? item.description ?? null,
+            metadata: {
+               total_prog: gameMeta?.time_to_beat ?? item.metadata.total_prog,
+               release_status: gameMeta?.release_status ?? null
+            }
+         };
+      }
+
+      // 3. Manga (Chapters + Relations)
+      if (item.type === 'manga') {
+         const { data: trackData } = await this.supabase.client
+            .from('user_media_items')
+            .select('book_id, book:catalog_books(id, external_id, backdrop_url, description, total_chapters, total_volumes, release_status)')
+            .eq('id', trackingId)
+            .single();
+
+         const bookId = trackData?.book_id;
+         if (!bookId) return null;
+         const bookMeta = trackData.book as any;
+
+         let mangaChapters = await this.mediaService.getMangaChapters(bookId, userId);
+         let dbRelations = await this.mediaService.getMediaRelations(extId);
+
+         if (mangaChapters.length === 0) {
+            await this.invokeCatalogSync('manga', bookId, extId);
+            [mangaChapters, dbRelations] = await Promise.all([
+               this.mediaService.getMangaChapters(bookId, userId),
+               this.mediaService.getMediaRelations(extId)
+            ]);
+         }
+
+         this.chapters = mangaChapters;
+         this.relations = dbRelations;
+
+         return {
+            book_id: bookId,
+            backdrop_url: bookMeta?.backdrop_url ?? item.backdrop_url ?? null,
+            description: bookMeta?.description ?? item.description ?? null,
+            metadata: {
+               total_prog: bookMeta?.total_chapters ?? item.metadata.total_prog,
+               volumes: bookMeta?.total_volumes ?? item.metadata.total_volumes,
+               release_status: bookMeta?.release_status ?? null
+            }
+         };
+      }
+
+      // 4. Movies & Books (Relations + cached metadata)
+      this.relations = await this.mediaService.getMediaRelations(extId);
+      if (item.type === 'movie' && this.relations.length === 0) {
+         const remote = await this.fetchMediaDetails('movie', extId);
+         if (remote) {
+            this.applyRemoteMetadata(item, remote);
+            return remote;
+         }
+      }
+
+      return {
+         backdrop_url: item.backdrop_url ?? null,
+         description: item.description ?? null,
+         metadata: item.metadata
+      };
+   }
+
+   private async fetchSeasonsFromDB(showId: string) {
+      const { data } = await this.supabase.client
+         .from('catalog_seasons')
+         .select(`
+            *,
+            episodes:catalog_episodes(
+               *,
+               user_episodes(watched, id)
+            )
+         `)
+         .eq('show_id', showId)
+         .order('season_number');
+
+      return data;
    }
 
    async toggleSeason(season: any) {
-      // ... same logic
       season.expanded = !season.expanded;
 
       if (season.expanded && !this.item?.tracking && (!season.episodes || season.episodes.length === 0)) {
+         // Para anime sin seguir, generamos stubs locales en base al episode_count sin llamar a TMDB
+         if (this.item?.type === 'anime' && season.episode_count > 0) {
+            season.episodes = Array.from({ length: season.episode_count }, (_, idx) => ({
+               id: `preview-ep-${idx + 1}`,
+               episode_number: idx + 1,
+               title: `Episodio ${idx + 1}`,
+               watched: false
+            }));
+            return;
+         }
+
+         if (this.item?.type !== 'show') return;
+
          season.loading = true;
          try {
-            const idToUse = this.item?.external_id || this.item?.id;
-            const { data, error }: any = await this.supabase.client.functions.invoke('media-details', {
-               body: {
-                  type: 'show',
-                  external_id: idToUse,
-                  season_number: season.season_number
-               }
-            });
+            const idToUse = this.item.external_id || this.item.id;
+            const payload = await this.fetchMediaDetails('show', idToUse, season.season_number);
 
-            if (error) {
-               console.error('Error fetching season details', error);
-               return;
-            }
-
-            if (data && data.episodes) {
-               season.episodes = data.episodes.map((e: any) => ({
+            if (payload?.episodes) {
+               season.episodes = payload.episodes.map((e: any) => ({
                   id: e.id,
                   episode_number: e.episode_number,
                   title: e.title,
-                  watched: false
+                  watched: false,
+                  thumbnail: e.still_path ? `https://image.tmdb.org/t/p/w185${e.still_path}` : null
                }));
             }
          } catch (e) {
-            console.error('Error in toggleSeason', e);
+            console.error('Error in toggleSeason:', e);
          } finally {
             season.loading = false;
          }
@@ -481,42 +1084,52 @@ export class MediaDetailModalComponent {
       const { data: { session } } = await this.supabase.client.auth.getSession();
       if (!session?.user) return;
 
+      const showId = ep.show_id || season.show_id || this.details?.show_id || (await this.getShowId());
+      if (!showId) {
+         ep.watched = !newStatus;
+         return;
+      }
+
       if (newStatus) {
-         const { error } = await (this.supabase.client
-            .from('user_episodes') as any)
-            .upsert({
-               user_id: session.user.id,
-               show_id: this.details.seasons[0]?.episodes[0]?.show_id || (await this.getShowId()),
-               season_id: season.id,
-               episode_id: ep.id,
-               watched: true,
-               watched_at: new Date().toISOString()
-            }, { onConflict: 'user_id, episode_id' });
+         const { data, error } = await this.supabase.client
+            .from('user_episodes')
+            .upsert(
+               {
+                  user_id: session.user.id,
+                  show_id: showId,
+                  season_id: season.id,
+                  episode_id: ep.id,
+                  watched: true,
+                  watched_at: new Date().toISOString()
+               },
+               { onConflict: 'user_id,episode_id' }
+            )
+            .select('id')
+            .single();
 
          if (error) {
             ep.watched = !newStatus;
             this.toast.error('Error al guardar episodio');
+            return;
          }
-      } else {
-         if (ep.user_episode_id) {
-            const { error } = await (this.supabase.client
-               .from('user_episodes') as any)
-               .update({ watched: false, watched_at: null })
-               .eq('id', ep.user_episode_id);
+         if (data?.id) ep.user_episode_id = data.id;
+      } else if (ep.user_episode_id) {
+         const { error } = await this.supabase.client
+            .from('user_episodes')
+            .update({ watched: false, watched_at: null })
+            .eq('id', ep.user_episode_id);
 
-            if (error) {
-               ep.watched = !newStatus;
-            }
+         if (error) {
+            ep.watched = !newStatus;
+            return;
          }
       }
 
-      this.updateProgress();
+      await this.updateShowProgress(showId);
    }
 
    async markSeasonWatched(season: any, event?: MouseEvent) {
-      if (event) {
-         event.stopPropagation();
-      }
+      if (event) event.stopPropagation();
       if (!this.item?.tracking || !season?.episodes?.length) return;
 
       const { data: { session } } = await this.supabase.client.auth.getSession();
@@ -525,7 +1138,7 @@ export class MediaDetailModalComponent {
          return;
       }
 
-      const showId = await this.getShowId();
+      const showId = season.show_id || this.details?.show_id || (await this.getShowId());
       if (!showId) return;
 
       const nowIso = new Date().toISOString();
@@ -538,90 +1151,228 @@ export class MediaDetailModalComponent {
          watched_at: nowIso
       }));
 
-      const { data, error } = await (this.supabase.client
-         .from('user_episodes') as any)
-         .upsert(rows, { onConflict: 'user_id, episode_id' })
+      const { data, error } = await this.supabase.client
+         .from('user_episodes')
+         .upsert(rows, { onConflict: 'user_id,episode_id' })
          .select('id, episode_id');
 
       if (error) {
-         console.error('Error al marcar temporada', error);
+         console.error('Error al marcar temporada:', error);
          this.toast.error('Error al marcar temporada como vista');
          return;
       }
 
       const map = new Map<string, string>();
-      (data || []).forEach((row: any) => {
-         map.set(row.episode_id, row.id);
-      });
+      (data || []).forEach((row: any) => map.set(row.episode_id, row.id));
 
       season.episodes.forEach((ep: any) => {
          ep.watched = true;
          const ueId = map.get(ep.id);
-         if (ueId) {
-            ep.user_episode_id = ueId;
-         }
+         if (ueId) ep.user_episode_id = ueId;
       });
 
-      this.updateProgress();
+      await this.updateShowProgress(showId);
    }
 
    private async getShowId(): Promise<string | null> {
-      if (this.item?.tracking) {
-         const { data } = await (this.supabase.client
-            .from('user_media_items') as any)
-            .select('show_id')
-            .eq('id', this.item.tracking.id)
-            .single();
-         return data?.show_id;
-      }
-      return null;
+      if (!this.item?.tracking) return null;
+      const { data } = await this.supabase.client
+         .from('user_media_items')
+         .select('show_id')
+         .eq('id', this.item.tracking.id)
+         .single();
+      return data?.show_id ?? null;
    }
 
-   private async updateProgress() {
+   private async updateShowProgress(showId: string) {
       if (!this.item?.tracking) return;
 
       const { data: { session } } = await this.supabase.client.auth.getSession();
       if (!session?.user) return;
 
-      const showId = this.details?.seasons?.[0]?.episodes?.[0]?.show_id || (await this.getShowId());
-      if (!showId) return;
-
-      // Calculate total watched episodes for this show directly from the database
-      const { count, error } = await (this.supabase.client
-         .from('user_episodes') as any)
+      const { count, error } = await this.supabase.client
+         .from('user_episodes')
          .select('*', { count: 'exact', head: true })
          .eq('user_id', session.user.id)
          .eq('show_id', showId)
          .eq('watched', true);
 
       if (!error && count !== null) {
-         this.mediaService.updateTracking(this.item.tracking.id, { progress: count });
+         await this.mediaService.updateTracking(this.item.tracking.id, { progress: count });
          this.item.tracking.progress = count;
          this.statusUpdated.emit();
       }
    }
-   async updateManualProgress(event: any) {
-      if (!this.item?.tracking) return;
 
-      let val = parseInt(event.target.value);
-      if (isNaN(val) || val < 0) val = 0;
+   async setDlcStatus(dlc: MediaDlc, status: DlcStatus) {
+      if (!this.item?.tracking || !dlc.id || this.updatingDlcIds.has(dlc.id)) return;
 
-      // Optional: Cap at total
-      if (this.item.metadata.total_prog && val > this.item.metadata.total_prog) {
-         val = this.item.metadata.total_prog;
-         event.target.value = val;
+      const { data: { session } } = await this.supabase.client.auth.getSession();
+      if (!session?.user) {
+         this.toast.info('Por favor inicia sesión para guardar.');
+         return;
       }
 
-      // If finished, logic can be added here
+      const gameId = dlc.parent_game_id || this.details?.game_id;
+      if (!gameId) return;
+
+      const prevStatus = dlc.status ?? 'pending';
+      if (prevStatus === status) return;
+
+      dlc.status = status;
+      this.updatingDlcIds.add(dlc.id);
+
+      try {
+         const { data, error } = await this.mediaService.updateDlcStatus(
+            session.user.id,
+            gameId,
+            dlc.id,
+            status
+         );
+
+         if (error) {
+            dlc.status = prevStatus;
+            this.toast.error('Error al actualizar el estado del DLC');
+            return;
+         }
+
+         if (data?.id) dlc.user_dlc_id = data.id;
+         this.toast.success(`DLC "${dlc.title}" marcado como ${this.dlcStatusOptions.find(o => o.value === status)?.label}`);
+      } finally {
+         this.updatingDlcIds.delete(dlc.id);
+      }
+   }
+
+   async toggleChapter(ch: MediaChapter) {
+      if (!this.item?.tracking) return;
+
+      const { data: { session } } = await this.supabase.client.auth.getSession();
+      if (!session?.user) return;
+
+      const newRead = !ch.read;
+      ch.read = newRead;
+
+      const { data, error } = await this.mediaService.toggleChapterRead(
+         session.user.id,
+         ch.book_id,
+         ch.id,
+         newRead
+      );
+
+      if (error) {
+         ch.read = !newRead;
+         this.toast.error('Error al actualizar capítulo');
+         return;
+      }
+
+      if (data?.id) ch.user_chapter_id = data.id;
+
+      const totalRead = this.readChaptersCount;
+      await this.mediaService.updateTracking(this.item.tracking.id, { progress: totalRead });
+      this.item.tracking.progress = totalRead;
+      this.statusUpdated.emit();
+   }
+
+   async trackRelatedItem(rel: MediaRelation) {
+      if (this.addingRelationIds.has(rel.external_id) || this.addedRelationIds.has(rel.external_id)) {
+         return;
+      }
+
+      const { data: { session } } = await this.supabase.client.auth.getSession();
+      if (!session?.user) {
+         this.toast.info('Por favor inicia sesión para guardar.');
+         return;
+      }
+
+      this.addingRelationIds.add(rel.external_id);
+      try {
+         const relatedItem: UniversalMediaItem = {
+            id: rel.external_id,
+            external_id: rel.external_id,
+            provider: rel.provider,
+            type: rel.type,
+            title: rel.title,
+            cover_url: rel.cover_url,
+            metadata: {
+               extra_info: rel.release_date ? rel.release_date.slice(0, 4) : this.getTypeLabel(rel.type),
+               year: rel.release_date ? Number(rel.release_date.slice(0, 4)) : null
+            }
+         };
+
+         const res = await this.mediaService.trackItem(session.user.id, relatedItem);
+         if (res?.error || !res?.data?.tracking_id) {
+            throw res?.error || new Error('Error al añadir obra relacionada');
+         }
+
+         this.addedRelationIds.add(rel.external_id);
+         this.toast.success(`"${rel.title}" añadido a tu biblioteca`);
+         this.statusUpdated.emit();
+      } catch (e) {
+         console.error('Error al añadir obra relacionada:', e);
+         this.toast.error('No se pudo añadir la obra relacionada');
+      } finally {
+         this.addingRelationIds.delete(rel.external_id);
+      }
+   }
+
+   async updateStatus(event: Event) {
+      if (!this.item?.tracking) return;
+
+      const selectEl = event.target as HTMLSelectElement;
+      const newStatus = selectEl.value as MediaStatus;
+      const prevStatus = this.item.tracking.status;
+
+      this.item.tracking.status = newStatus;
+      const { error } = await this.mediaService.updateTracking(this.item.tracking.id, { status: newStatus });
+
+      if (error) {
+         this.item.tracking.status = prevStatus;
+         selectEl.value = prevStatus;
+         this.toast.error('Error al actualizar estado');
+      } else {
+         this.statusUpdated.emit();
+         this.toast.success('Estado actualizado');
+      }
+   }
+
+   async updateManualProgress(event: Event) {
+      if (!this.item?.tracking) return;
+
+      const inputEl = event.target as HTMLInputElement;
+      let val = this.item.type === 'game' ? parseFloat(inputEl.value) : parseInt(inputEl.value, 10);
+      if (isNaN(val) || val < 0) val = 0;
+
+      if (this.item.type === 'game') {
+         val = Math.round(val * 100) / 100;
+      } else if (this.item.metadata.total_prog && val > this.item.metadata.total_prog) {
+         val = this.item.metadata.total_prog;
+         inputEl.value = String(val);
+      }
 
       const { error } = await this.mediaService.updateTracking(this.item.tracking.id, { progress: val });
 
       if (error) {
          this.toast.error('Error al actualizar progreso');
       } else {
-         if (this.item.tracking) this.item.tracking.progress = val;
+         this.item.tracking.progress = val;
          this.statusUpdated.emit();
          this.toast.success('Progreso actualizado');
+      }
+   }
+
+   async shareItem() {
+      if (!this.item) return;
+
+      const shareText = `${this.item.title} (${this.getTypeLabel(this.item.type)}) en Trackverse`;
+      try {
+         if (typeof navigator !== 'undefined' && navigator.share) {
+            await navigator.share({ title: this.item.title, text: shareText });
+         } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
+            await navigator.clipboard.writeText(shareText);
+            this.toast.info('Título copiado al portapapeles');
+         }
+      } catch {
+         // Usuario canceló compartir o clipboard no disponible
       }
    }
 }

@@ -1,280 +1,920 @@
-import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-}
-
-serve(async (req) => {
-    if (req.method === 'OPTIONS') {
-        return new Response('ok', { headers: corsHeaders })
-    }
-
-    try {
-        const { query } = await req.json();
-        if (!query) throw new Error('Query parameter is required');
-
-        console.log(`Searching for: ${query}`);
-
-        // Parallel Execution
-        const [games, shows, anime, books] = await Promise.all([
-            searchIGDB(query).catch(logError('IGDB')),
-            searchTMDB(query).catch(logError('TMDB')),
-            searchAniList(query).catch(logError('AniList')),
-            searchGoogleBooks(query).catch(logError('Books'))
-        ]);
-
-        // Merge results from all providers
-        const merged = [...games, ...shows, ...anime, ...books];
-
-        // Normalize & deduplicar resultados:
-        // - key: type + título normalizado (lowercase y sin espacios extra)
-        // - si hay duplicados, se mantiene el primero que llegó (prioridad por orden de los providers)
-        const byKey = new Map<string, any>();
-        const norm = (s: string) => s.trim().toLowerCase();
-        for (const item of merged) {
-            if (!item?.title) continue;
-            const key = `${item.type || 'unknown'}::${norm(item.title)}`;
-            if (!byKey.has(key)) {
-                byKey.set(key, item);
-            }
-        }
-
-        const deduped = Array.from(byKey.values());
-
-        // Ordenar dando prioridad a coincidencias exactas con la query
-        const q = norm(query);
-        const results = deduped.sort((a, b) => {
-            const aTitle = norm(a.title);
-            const bTitle = norm(b.title);
-            const aExact = aTitle === q;
-            const bExact = bTitle === q;
-            if (aExact && !bExact) return -1;
-            if (bExact && !aExact) return 1;
-            return 0; // Mantener orden relativo entre el resto
-        });
-
-        return new Response(
-            JSON.stringify(results),
-            { headers: { ...corsHeaders, "Content-Type": "application/json" } },
-        )
-
-    } catch (error) {
-        return new Response(
-            JSON.stringify({ error: error.message }),
-            { headers: { ...corsHeaders, "Content-Type": "application/json" }, status: 400 },
-        )
-    }
-})
-
-const logError = (apiName: string) => (e: any) => {
-    console.error(`${apiName} Error:`, e);
-    return [];
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
 };
 
-// --- IGDB (Games) ---
-async function searchIGDB(query: string) {
-    try {
-        const clientId = Deno.env.get('IGDB_CLIENT');
-        const clientSecret = Deno.env.get('IGDB_API');
+const REQUEST_TIMEOUT_MS = 8000;
 
-        if (!clientId || !clientSecret) {
-            console.warn('IGDB credentials not found in environment variables');
-            return [];
-        }
+type MediaType = "game" | "show" | "movie" | "anime" | "manga" | "book";
+type Provider =
+  | "igdb"
+  | "tmdb"
+  | "anilist"
+  | "google_books"
+  | "open_library";
 
-        // 1. Get Token
-        const tokenRes = await fetch('https://id.twitch.tv/oauth2/token', {
-            method: 'POST',
-            body: new URLSearchParams({
-                client_id: clientId,
-                client_secret: clientSecret,
-                grant_type: 'client_credentials'
-            })
-        });
-
-        if (!tokenRes.ok) {
-            throw new Error(`IGDB token request failed: ${tokenRes.status}`);
-        }
-
-        const tokenData = await tokenRes.json();
-        const access_token = tokenData.access_token;
-
-        if (!access_token) {
-            throw new Error('IGDB access token not received');
-        }
-
-        // 2. Search (Games) - Include time_to_beat (hltb) if available (IGDB structure varies)
-        // Note: 'time_to_beat' is an endpoint/field. Simple search first.
-        // We search for games involved.
-        const rawSearch = `
-            search "${query}";
-            fields name, cover.url, summary, first_release_date, involved_companies.company.name;
-            limit 6;
-        `;
-
-        const searchRes = await fetch('https://api.igdb.com/v4/games', {
-            method: 'POST',
-            headers: {
-                'Client-ID': clientId,
-                'Authorization': `Bearer ${access_token}`,
-                'Content-Type': 'text/plain'
-            },
-            body: rawSearch
-        });
-
-        if (!searchRes.ok) {
-            throw new Error(`IGDB search failed: ${searchRes.status}`);
-        }
-
-        const data = await searchRes.json();
-
-        // C. Normalize
-        return data.map((g: any) => ({
-            id: `game-${g.id}`,
-            type: 'game',
-            title: g.name,
-            cover_url: g.cover?.url ? `https:${g.cover.url.replace('t_thumb', 't_cover_big')}` : null,
-            description: g.summary, // IGDB description
-            metadata: {
-                creator: g.involved_companies?.[0]?.company?.name || 'Unknown Dev',
-                extra_info: g.first_release_date ? new Date(g.first_release_date * 1000).getFullYear().toString() : '',
-                // NOTE: Time To Beat requires a separate call or expand. Keeping simple for single search.
-                // Ideally we'd map this, but for now we'll rely on client detail view to fetch full metadata.
-                total_prog: null
-            }
-        }));
-    } catch (error) {
-        console.error('IGDB search error:', error);
-        return [];
-    }
+interface SearchResultItem {
+  id: string;
+  external_id: string;
+  provider: Provider;
+  type: MediaType;
+  title: string;
+  cover_url: string | null;
+  backdrop_url: string | null;
+  description: string | null;
+  metadata: {
+    creator: string | null;
+    extra_info: string;
+    total_prog: number | null;
+    rating: number | null;
+    year: number | null;
+    release_status?: string | null;
+    total_volumes?: number | null;
+  };
 }
 
-// --- 2. TMDB (Shows/Movies) Integration ---
-async function searchTMDB(query: string) {
-    const apiKey = Deno.env.get('TMDB_API');
-    if (!apiKey) return [];
-
-    try {
-        const url = `https://api.themoviedb.org/3/search/multi?api_key=${apiKey}&query=${encodeURIComponent(query)}&page=1`;
-        const res = await fetch(url);
-
-        if (!res.ok) throw new Error(`TMDB API error: ${res.status}`);
-
-        const data = await res.json();
-        const results = data.results || [];
-
-        return results
-            .filter((item: any) => (item.media_type === 'tv' || item.media_type === 'movie'))
-            .slice(0, 6)
-            .map((item: any) => {
-                const isMovie = item.media_type === 'movie';
-                return {
-                    id: isMovie ? `movie-${item.id}` : `show-${item.id}`,
-                    type: isMovie ? 'movie' : 'show',
-                    title: isMovie ? item.title : item.name,
-                    cover_url: item.poster_path ? `https://image.tmdb.org/t/p/w500${item.poster_path}` : null,
-                    description: item.overview, // TMDB description
-                    metadata: {
-                        creator: isMovie ? 'Movie' : 'TV Series',
-                        extra_info: (isMovie ? item.release_date : item.first_air_date)?.split('-')[0] || '',
-                        total_prog: null // Seasons/Runtime would need detail fetch
-                    }
-                };
-            });
-    } catch (error) {
-        console.error('TMDB search error:', error);
-        return [];
-    }
+interface InternalCandidate {
+  item: SearchResultItem;
+  altTitles: string[];
+  originalLanguage?: string | null;
+  isAnimeFormat?: boolean;
+  providerRank: number;
 }
 
-// --- 3. AniList (Anime/Manga) ---
-async function searchAniList(query: string) {
+// --- Module-level Twitch OAuth token cache for IGDB ---
+let cachedToken: string | null = null;
+let tokenExpiry = 0;
+
+async function getTwitchToken(forceRefresh = false): Promise<string | null> {
+  const clientId = Deno.env.get("IGDB_CLIENT");
+  const clientSecret = Deno.env.get("IGDB_API");
+
+  if (!clientId || !clientSecret) {
+    console.warn("IGDB credentials (IGDB_CLIENT / IGDB_API) not configured");
+    return null;
+  }
+
+  const now = Date.now();
+  if (!forceRefresh && cachedToken && now < tokenExpiry - 60_000) {
+    return cachedToken;
+  }
+
+  const tokenRes = await fetchWithTimeout("https://id.twitch.tv/oauth2/token", {
+    method: "POST",
+    body: new URLSearchParams({
+      client_id: clientId,
+      client_secret: clientSecret,
+      grant_type: "client_credentials",
+    }),
+  });
+
+  if (!tokenRes.ok) {
+    throw new Error(`Twitch OAuth token request failed: ${tokenRes.status}`);
+  }
+
+  const tokenData = await tokenRes.json();
+  if (!tokenData?.access_token) {
+    throw new Error("Twitch OAuth access_token missing in response");
+  }
+
+  cachedToken = tokenData.access_token;
+  const expiresInSec = Number(tokenData.expires_in) || 3600;
+  tokenExpiry = Date.now() + expiresInSec * 1000;
+  return cachedToken;
+}
+
+// --- Helpers ---
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit = {},
+  timeoutMs = REQUEST_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function escapeApicalypse(input: string): string {
+  return input
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/[\r\n\t;]+/g, " ")
+    .trim();
+}
+
+function normalizeIgdbImage(
+  url: string | undefined | null,
+  size: "t_cover_big" | "t_1080p",
+): string | null {
+  if (!url) return null;
+  const withProtocol = url.startsWith("//") ? `https:${url}` : url;
+  return withProtocol
+    .replace(/^http:/i, "https:")
+    .replace(/\/t_[a-z0-9_]+\//i, `/${size}/`);
+}
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#(\d+);/g, (_, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) =>
+      String.fromCharCode(parseInt(hex, 16))
+    );
+}
+
+function stripHtml(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const cleaned = decodeHtmlEntities(
+    text
+      .replace(/<br\s*\/?>/gi, "\n")
+      .replace(/<\/p>/gi, "\n")
+      .replace(/<[^>]*>/g, ""),
+  )
+    .replace(/\r/g, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return cleaned || null;
+}
+
+function cleanText(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const trimmed = text.trim();
+  return trimmed || null;
+}
+
+function extractYear(dateStr: string | null | undefined): number | null {
+  if (!dateStr) return null;
+  const match = String(dateStr).match(/\b(1[89]\d{2}|20\d{2})\b/);
+  return match ? Number(match[1]) : null;
+}
+
+const SUFFIX_PATTERNS: RegExp[] = [
+  /\s*\(\s*(?:tv|anime|manga|ova|ona|special|movie|film|series|remaster(?:ed)?|remake|hd|4k|definitive|complete|goty|game of the year|director'?s cut|extended|enhanced|special|anniversary|digital|ultimate|deluxe)\s*(?:edition)?\s*\)\s*/gi,
+  /\s*[-:–—]?\s*\b(?:remastered|remake|hd remaster|definitive edition|goty edition|game of the year edition|complete edition|director'?s cut|enhanced edition|special edition|anniversary edition|extended edition|ultimate edition|deluxe edition|season\s*1|temporada\s*1|1st\s*season|s1|cour\s*1|tv\s*series|tv)\b\s*$/gi,
+];
+
+function canonicalKey(raw: string): string {
+  let s = raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+  for (let pass = 0; pass < 2; pass++) {
+    for (const pattern of SUFFIX_PATTERNS) {
+      s = s.replace(pattern, " ");
+    }
+  }
+
+  return s
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function yearsSimilar(a: number | null, b: number | null): boolean {
+  if (a === null || b === null) return true;
+  return Math.abs(a - b) <= 1;
+}
+
+function getAllKeys(candidate: InternalCandidate): string[] {
+  const keys = new Set<string>();
+  const primary = canonicalKey(candidate.item.title);
+  if (primary) keys.add(primary);
+  for (const alt of candidate.altTitles) {
+    const k = canonicalKey(alt);
+    if (k) keys.add(k);
+  }
+  return Array.from(keys);
+}
+
+function mergeMissingFields(
+  target: SearchResultItem,
+  fallback: SearchResultItem,
+): void {
+  if (!target.description && fallback.description) {
+    target.description = fallback.description;
+  }
+  if (!target.cover_url && fallback.cover_url) {
+    target.cover_url = fallback.cover_url;
+  }
+  if (!target.backdrop_url && fallback.backdrop_url) {
+    target.backdrop_url = fallback.backdrop_url;
+  }
+  if (target.metadata.rating === null && fallback.metadata.rating !== null) {
+    target.metadata.rating = fallback.metadata.rating;
+  }
+  if (
+    target.metadata.total_prog === null &&
+    fallback.metadata.total_prog !== null
+  ) {
+    target.metadata.total_prog = fallback.metadata.total_prog;
+  }
+}
+
+function richnessScore(item: SearchResultItem): number {
+  let score = 0;
+  if (item.cover_url) score += 2;
+  if (item.backdrop_url) score += 2;
+  if (item.description) score += 2;
+  if (item.metadata.rating !== null) score += 1;
+  if (item.metadata.total_prog !== null) score += 1;
+  if (item.metadata.year !== null) score += 1;
+  return score;
+}
+
+function relevanceScore(candidate: InternalCandidate, queryKey: string): number {
+  if (!queryKey) return 0;
+  const keys = getAllKeys(candidate);
+  let best = 0;
+  for (const k of keys) {
+    if (k === queryKey) return 3;
+    if (k.startsWith(queryKey)) best = Math.max(best, 2);
+    else if (k.includes(queryKey)) best = Math.max(best, 1);
+  }
+  return best;
+}
+
+const VALID_TYPES = new Set<MediaType>([
+  "game",
+  "show",
+  "movie",
+  "anime",
+  "manga",
+  "book",
+]);
+
+function parseRequestedTypes(rawTypes: unknown): Set<MediaType> | null {
+  if (!Array.isArray(rawTypes) || rawTypes.length === 0) return null;
+  const parsed = new Set<MediaType>();
+  for (const t of rawTypes) {
+    if (typeof t === "string") {
+      const normalized = t.trim().toLowerCase() as MediaType;
+      if (VALID_TYPES.has(normalized)) {
+        parsed.add(normalized);
+      }
+    }
+  }
+  return parsed.size > 0 ? parsed : null;
+}
+
+const logError = (apiName: string) => (e: unknown): InternalCandidate[] => {
+  console.error(`${apiName} search error:`, e);
+  return [];
+};
+
+// --- 1. IGDB (Games) ---
+async function searchIGDB(query: string): Promise<InternalCandidate[]> {
+  const clientId = Deno.env.get("IGDB_CLIENT");
+  if (!clientId) {
+    console.warn("IGDB_CLIENT not configured");
+    return [];
+  }
+
+  const escaped = escapeApicalypse(query);
+  if (!escaped) return [];
+
+  const runSearch = async (token: string) => {
+    const rawSearch = `
+      search "${escaped}";
+      fields name, alternative_names.name, cover.url, artworks.url, screenshots.url,
+             summary, first_release_date, involved_companies.company.name,
+             aggregated_rating, rating;
+      limit 8;
+    `;
+    return await fetchWithTimeout("https://api.igdb.com/v4/games", {
+      method: "POST",
+      headers: {
+        "Client-ID": clientId,
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "text/plain",
+      },
+      body: rawSearch,
+    });
+  };
+
+  let token = await getTwitchToken();
+  if (!token) return [];
+
+  let searchRes = await runSearch(token);
+  if (searchRes.status === 401) {
+    token = await getTwitchToken(true);
+    if (!token) return [];
+    searchRes = await runSearch(token);
+  }
+
+  if (!searchRes.ok) {
+    throw new Error(`IGDB search failed: ${searchRes.status}`);
+  }
+
+  const data = await searchRes.json();
+  if (!Array.isArray(data)) return [];
+
+  return data.map((g: any) => {
+    const year = g.first_release_date
+      ? new Date(g.first_release_date * 1000).getUTCFullYear()
+      : null;
+    const ratingRaw = g.aggregated_rating ?? g.rating ?? null;
+    const rating =
+      typeof ratingRaw === "number" ? Math.round(ratingRaw) / 10 : null;
+    const backdropSource = g.artworks?.[0]?.url || g.screenshots?.[0]?.url;
+    const id = `game-${g.id}`;
+
+    return {
+      item: {
+        id,
+        external_id: id,
+        provider: "igdb",
+        type: "game",
+        title: cleanText(g.name) || "Sin título",
+        cover_url: normalizeIgdbImage(g.cover?.url, "t_cover_big"),
+        backdrop_url: normalizeIgdbImage(backdropSource, "t_1080p"),
+        description: cleanText(g.summary),
+        metadata: {
+          creator: g.involved_companies?.[0]?.company?.name || null,
+          extra_info: year ? String(year) : "Videojuego",
+          total_prog: null,
+          rating,
+          year,
+        },
+      },
+      altTitles: Array.isArray(g.alternative_names)
+        ? g.alternative_names.map((a: any) => a?.name).filter(Boolean)
+        : [],
+      providerRank: 1,
+    };
+  });
+}
+
+// --- 2. TMDB (Shows & Movies) ---
+async function searchTMDB(
+  query: string,
+  allowedTypes: Set<MediaType> | null,
+): Promise<InternalCandidate[]> {
+  const apiKey = Deno.env.get("TMDB_API");
+  if (!apiKey) {
+    console.warn("TMDB_API not configured");
+    return [];
+  }
+
+  const wantShows = !allowedTypes || allowedTypes.has("show");
+  const wantMovies = !allowedTypes || allowedTypes.has("movie");
+  if (!wantShows && !wantMovies) return [];
+
+  const esUrl =
+    `https://api.themoviedb.org/3/search/multi?api_key=${apiKey}&query=${encodeURIComponent(query)}&language=es-ES&include_adult=false&page=1`;
+  const res = await fetchWithTimeout(esUrl);
+  if (!res.ok) throw new Error(`TMDB API error: ${res.status}`);
+
+  const data = await res.json();
+  const rawResults = (Array.isArray(data?.results) ? data.results : []).filter(
+    (item: any) => {
+      if (item.media_type === "tv") return wantShows;
+      if (item.media_type === "movie") return wantMovies;
+      return false;
+    },
+  );
+
+  const selected = rawResults.slice(0, 10);
+
+  // Fallback to en-US if any item is missing title or overview in es-ES
+  const needsEnglishFallback = selected.some((item: any) => {
+    const isMovie = item.media_type === "movie";
+    const t = cleanText(isMovie ? item.title : item.name);
+    const o = cleanText(item.overview);
+    return !t || !o;
+  });
+
+  const enByKey = new Map<string, any>();
+  if (needsEnglishFallback && selected.length > 0) {
     try {
-        // No Key needed for public read
-        const gqlQuery = `
-        query ($search: String) {
-          Page(page: 1, perPage: 6) {
-            media(search: $search, type: ANIME, sort: POPULARITY_DESC) {
-              id
-              title { romaji english }
-              coverImage { large }
-              description
-              episodes
-              seasonYear
-              studios(isMain: true) { nodes { name } }
-            }
+      const enUrl =
+        `https://api.themoviedb.org/3/search/multi?api_key=${apiKey}&query=${encodeURIComponent(query)}&language=en-US&include_adult=false&page=1`;
+      const enRes = await fetchWithTimeout(enUrl, {}, 5000);
+      if (enRes.ok) {
+        const enData = await enRes.json();
+        for (const r of enData?.results || []) {
+          if (r.media_type === "tv" || r.media_type === "movie") {
+            enByKey.set(`${r.media_type}:${r.id}`, r);
           }
         }
-        `;
+      }
+    } catch (err) {
+      console.warn("TMDB en-US fallback failed:", err);
+    }
+  }
 
-        const res = await fetch('https://graphql.anilist.co', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify({ query: gqlQuery, variables: { search: query } })
-        });
+  return selected.map((item: any) => {
+    const isMovie = item.media_type === "movie";
+    const enItem = enByKey.get(`${item.media_type}:${item.id}`);
+    const title =
+      cleanText(isMovie ? item.title : item.name) ||
+      cleanText(isMovie ? enItem?.title : enItem?.name) ||
+      cleanText(isMovie ? item.original_title : item.original_name) ||
+      "Sin título";
+    const description =
+      cleanText(item.overview) || cleanText(enItem?.overview) || null;
+    const releaseDate = isMovie ? item.release_date : item.first_air_date;
+    const year = extractYear(releaseDate);
+    const id = isMovie ? `movie-${item.id}` : `show-${item.id}`;
+    const rating =
+      typeof item.vote_average === "number" && item.vote_average > 0
+        ? Math.round(item.vote_average * 10) / 10
+        : null;
 
-        if (!res.ok) throw new Error(`AniList API error: ${res.status}`);
+    const altTitles: string[] = [];
+    for (const candidate of [
+      isMovie ? item.original_title : item.original_name,
+      isMovie ? enItem?.title : enItem?.name,
+    ]) {
+      const c = cleanText(candidate);
+      if (c && c !== title) altTitles.push(c);
+    }
 
-        const result = await res.json();
+    return {
+      item: {
+        id,
+        external_id: id,
+        provider: "tmdb",
+        type: isMovie ? "movie" : "show",
+        title,
+        cover_url: item.poster_path
+          ? `https://image.tmdb.org/t/p/w500${item.poster_path}`
+          : null,
+        backdrop_url: item.backdrop_path
+          ? `https://image.tmdb.org/t/p/w1280${item.backdrop_path}`
+          : null,
+        description,
+        metadata: {
+          creator: isMovie ? "Película" : "Serie de TV",
+          extra_info: year ? String(year) : (isMovie ? "Película" : "Serie"),
+          total_prog: null,
+          rating,
+          year,
+        },
+      },
+      altTitles,
+      originalLanguage: item.original_language || null,
+      providerRank: 2,
+    };
+  });
+}
 
-        if (result.errors) {
-            throw new Error(`AniList GraphQL error: ${JSON.stringify(result.errors)}`);
+// --- 3. AniList (Anime & Manga) ---
+async function searchAniList(
+  query: string,
+  allowedTypes: Set<MediaType> | null,
+): Promise<InternalCandidate[]> {
+  const wantAnime = !allowedTypes || allowedTypes.has("anime");
+  const wantManga = !allowedTypes || allowedTypes.has("manga");
+  if (!wantAnime && !wantManga) return [];
+
+  const fields = `
+    id
+    format
+    status
+    title { romaji english native }
+    coverImage { extraLarge large }
+    bannerImage
+    description(asHtml: false)
+    seasonYear
+    startDate { year }
+    averageScore
+  `;
+
+  const parts: string[] = [];
+  if (wantAnime) {
+    parts.push(`
+      animePage: Page(page: 1, perPage: 6) {
+        media(search: $search, type: ANIME, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+          ${fields}
+          episodes
+          studios(isMain: true) { nodes { name } }
         }
+      }
+    `);
+  }
+  if (wantManga) {
+    parts.push(`
+      mangaPage: Page(page: 1, perPage: 6) {
+        media(search: $search, type: MANGA, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+          ${fields}
+          chapters
+          volumes
+          staff(perPage: 3, sort: [FAVOURITES_DESC]) {
+            edges { role node { name { full } } }
+          }
+        }
+      }
+    `);
+  }
 
-        const data = result.data;
-        if (!data || !data.Page || !data.Page.media) return [];
+  const gqlQuery = `query ($search: String) { ${parts.join("\n")} }`;
 
-        return data.Page.media.map((a: any) => ({
-            id: `show-${a.id}-anime`, // Suffix to distinguish? Or just show-ID
-            type: 'show', // Keeping as 'show' but could be 'anime' if frontend supports it
-            title: a.title.english || a.title.romaji,
-            cover_url: a.coverImage?.large,
-            description: a.description?.replace(/<[^>]*>?/gm, ''), // Strip HTML from AniList
+  const res = await fetchWithTimeout("https://graphql.anilist.co", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
+    body: JSON.stringify({ query: gqlQuery, variables: { search: query } }),
+  });
+
+  if (!res.ok) throw new Error(`AniList API error: ${res.status}`);
+
+  const result = await res.json();
+  if (result.errors) {
+    throw new Error(`AniList GraphQL error: ${JSON.stringify(result.errors)}`);
+  }
+
+  const out: InternalCandidate[] = [];
+
+  for (const a of result?.data?.animePage?.media || []) {
+    const title =
+      cleanText(a.title?.english) ||
+      cleanText(a.title?.romaji) ||
+      cleanText(a.title?.native) ||
+      "Sin título";
+    const year = a.seasonYear ?? a.startDate?.year ?? null;
+    const rating =
+      typeof a.averageScore === "number" ? a.averageScore / 10 : null;
+    const id = `anime-${a.id}`;
+
+    out.push({
+      item: {
+        id,
+        external_id: id,
+        provider: "anilist",
+        type: "anime",
+        title,
+        cover_url: a.coverImage?.extraLarge || a.coverImage?.large || null,
+        backdrop_url: a.bannerImage || null,
+        description: stripHtml(a.description),
+        metadata: {
+          creator: a.studios?.nodes?.[0]?.name || "Estudio de Anime",
+          extra_info: year ? `${year} · Anime` : "Anime",
+          total_prog: a.episodes ?? null,
+          rating,
+          year,
+          release_status: a.status || null,
+        },
+      },
+      altTitles: [a.title?.english, a.title?.romaji, a.title?.native].filter(
+        Boolean,
+      ),
+      isAnimeFormat: a.format === "MOVIE",
+      providerRank: 3, // Prioritized over TMDB for matching anime
+    });
+  }
+
+  for (const m of result?.data?.mangaPage?.media || []) {
+    const title =
+      cleanText(m.title?.english) ||
+      cleanText(m.title?.romaji) ||
+      cleanText(m.title?.native) ||
+      "Sin título";
+    const year = m.seasonYear ?? m.startDate?.year ?? null;
+    const rating =
+      typeof m.averageScore === "number" ? m.averageScore / 10 : null;
+    const authorEdge =
+      (m.staff?.edges || []).find((e: any) =>
+        /story/i.test(e?.role || "")
+      ) || m.staff?.edges?.[0];
+    const id = `manga-${m.id}`;
+
+    out.push({
+      item: {
+        id,
+        external_id: id,
+        provider: "anilist",
+        type: "manga",
+        title,
+        cover_url: m.coverImage?.extraLarge || m.coverImage?.large || null,
+        backdrop_url: m.bannerImage || null,
+        description: stripHtml(m.description),
+        metadata: {
+          creator: authorEdge?.node?.name?.full || "Manga",
+          extra_info: year ? `${year} · Manga` : "Manga",
+          total_prog: m.chapters ?? null,
+          rating,
+          year,
+          release_status: m.status || null,
+          total_volumes: m.volumes ?? null,
+        },
+      },
+      altTitles: [m.title?.english, m.title?.romaji, m.title?.native].filter(
+        Boolean,
+      ),
+      providerRank: 3,
+    });
+  }
+
+  return out;
+}
+
+// --- 4. Google Books + Open Library Fallback ---
+function normalizeGoogleBookCover(imageLinks: any): string | null {
+  if (!imageLinks) return null;
+  const raw =
+    imageLinks.extraLarge ||
+    imageLinks.large ||
+    imageLinks.medium ||
+    imageLinks.small ||
+    imageLinks.thumbnail ||
+    imageLinks.smallThumbnail;
+  if (!raw || typeof raw !== "string") return null;
+  return raw
+    .replace(/^http:/i, "https:")
+    .replace(/&edge=curl/gi, "");
+}
+
+async function searchOpenLibrary(query: string): Promise<InternalCandidate[]> {
+  const url =
+    `https://openlibrary.org/search.json?q=${encodeURIComponent(query)}&limit=6&fields=key,title,subtitle,author_name,first_publish_year,cover_i,number_of_pages_median,ratings_average`;
+  const res = await fetchWithTimeout(url);
+  if (!res.ok) throw new Error(`Open Library API error: ${res.status}`);
+
+  const data = await res.json();
+  const docs = Array.isArray(data?.docs) ? data.docs : [];
+
+  return docs
+    .filter((doc: any) => doc?.key && doc?.title)
+    .map((doc: any) => {
+      const workKey = String(doc.key).replace(/^\/works\//, "");
+      const id = `ol-${workKey}`;
+      const year = typeof doc.first_publish_year === "number"
+        ? doc.first_publish_year
+        : null;
+      const pages = typeof doc.number_of_pages_median === "number"
+        ? doc.number_of_pages_median
+        : null;
+      const rating = typeof doc.ratings_average === "number"
+        ? Math.round(doc.ratings_average * 2 * 10) / 10
+        : null;
+
+      return {
+        item: {
+          id,
+          external_id: id,
+          provider: "open_library",
+          type: "book",
+          title: cleanText(doc.title) || "Sin título",
+          cover_url: doc.cover_i
+            ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`
+            : null,
+          backdrop_url: null,
+          description: null,
+          metadata: {
+            creator: doc.author_name?.[0] || "Autor desconocido",
+            extra_info: pages
+              ? `${pages} págs`
+              : (year ? String(year) : "Libro"),
+            total_prog: pages,
+            rating,
+            year,
+          },
+        },
+        altTitles: doc.subtitle ? [`${doc.title}: ${doc.subtitle}`] : [],
+        providerRank: 0,
+      };
+    });
+}
+
+async function searchBooks(query: string): Promise<InternalCandidate[]> {
+  try {
+    const apiKey = Deno.env.get("GOOGLE_BOOKS_API_KEY");
+    let url =
+      `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=6`;
+    if (apiKey) {
+      url += `&key=${encodeURIComponent(apiKey)}`;
+    }
+
+    const res = await fetchWithTimeout(url);
+    if (res.status === 429 || !res.ok) {
+      console.warn(
+        `Google Books returned ${res.status}, falling back to Open Library`,
+      );
+      return await searchOpenLibrary(query);
+    }
+
+    const data = await res.json();
+    const items = Array.isArray(data?.items) ? data.items : [];
+    if (items.length === 0) {
+      return await searchOpenLibrary(query);
+    }
+
+    return items
+      .filter((item: any) => item?.id && item?.volumeInfo?.title)
+      .map((item: any) => {
+        const info = item.volumeInfo;
+        const year = extractYear(info.publishedDate);
+        const pages = typeof info.pageCount === "number"
+          ? info.pageCount
+          : null;
+        const rating = typeof info.averageRating === "number"
+          ? Math.round(info.averageRating * 2 * 10) / 10
+          : null;
+        const id = `book-${item.id}`;
+
+        return {
+          item: {
+            id,
+            external_id: id,
+            provider: "google_books",
+            type: "book",
+            title: cleanText(info.title) || "Sin título",
+            cover_url: normalizeGoogleBookCover(info.imageLinks),
+            backdrop_url: null,
+            description: stripHtml(info.description),
             metadata: {
-                creator: a.studios?.nodes?.[0]?.name || 'Anime Studio',
-                extra_info: a.seasonYear ? `${a.seasonYear} (Anime)` : 'Anime',
-                total_prog: a.episodes
-            }
-        }));
-    } catch (error) {
-        console.error('AniList search error:', error);
-        return [];
-    }
+              creator: info.authors?.[0] || "Autor desconocido",
+              extra_info: pages
+                ? `${pages} págs`
+                : (year ? String(year) : "Libro"),
+              total_prog: pages,
+              rating,
+              year,
+            },
+          },
+          altTitles: info.subtitle ? [`${info.title}: ${info.subtitle}`] : [],
+          providerRank: 1,
+        };
+      });
+  } catch (err) {
+    console.warn("Google Books error, falling back to Open Library:", err);
+    return await searchOpenLibrary(query);
+  }
 }
 
-// --- 4. Google Books Integration ---
-async function searchGoogleBooks(query: string) {
-    try {
-        // Google Books API no requiere API key para uso básico
-        const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(query)}&maxResults=6`;
+// --- Deduplication & Ranking ---
+function deduplicateAndSort(
+  candidates: InternalCandidate[],
+  query: string,
+): SearchResultItem[] {
+  // Pass 1: Strict deduplication by (provider, external_id)
+  const byProviderExt = new Map<string, InternalCandidate>();
+  for (const c of candidates) {
+    if (!c?.item?.title || !c.item.external_id) continue;
+    const key = `${c.item.provider}::${c.item.external_id}`;
+    if (!byProviderExt.has(key)) {
+      byProviderExt.set(key, c);
+    }
+  }
 
-        const res = await fetch(url);
+  let deduped = Array.from(byProviderExt.values());
 
-        if (!res.ok) throw new Error(`Google Books API error: ${res.status}`);
-
-        const data = await res.json();
-        const items = data.items || [];
-
-        if (!items || items.length === 0) return [];
-
-        return items.map((item: any) => {
-            const info = item.volumeInfo;
-            return {
-                id: `book-${item.id}`,
-                type: 'book',
-                title: info.title,
-                cover_url: info.imageLinks?.thumbnail?.replace('http:', 'https:'),
-                description: info.description, // Google Books description
-                metadata: {
-                    creator: info.authors?.[0] || 'Unknown Author',
-                    extra_info: info.pageCount ? `${info.pageCount} pgs` : 'Book',
-                    total_prog: info.pageCount
-                }
-            };
+  // Pass 2: Cross-provider TMDB <-> AniList anime deduplication (prioritize AniList)
+  const anilistAnimes = deduped.filter(
+    (c) => c.item.provider === "anilist" && c.item.type === "anime",
+  );
+  if (anilistAnimes.length > 0) {
+    const kept: InternalCandidate[] = [];
+    for (const c of deduped) {
+      if (
+        c.item.provider === "tmdb" &&
+        (c.item.type === "show" || c.item.type === "movie")
+      ) {
+        const tmdbKeys = new Set(getAllKeys(c));
+        const match = anilistAnimes.find((a) => {
+          if (c.item.type === "movie" && !a.isAnimeFormat) return false;
+          if (!yearsSimilar(c.item.metadata.year, a.item.metadata.year)) {
+            return false;
+          }
+          const aniKeys = getAllKeys(a);
+          return aniKeys.some((ak) => tmdbKeys.has(ak));
         });
-    } catch (error) {
-        console.error('Google Books search error:', error);
-        return [];
+
+        if (match) {
+          // Keep AniList, enriching any missing metadata from TMDB
+          mergeMissingFields(match.item, c.item);
+          continue;
+        }
+      }
+      kept.push(c);
     }
+    deduped = kept;
+  }
+
+  // Pass 3: Deduplicate within same type by canonicalKey
+  const byTypeCanon = new Map<string, InternalCandidate>();
+  for (const c of deduped) {
+    const canon = canonicalKey(c.item.title);
+    if (!canon) {
+      byTypeCanon.set(`__raw__::${c.item.provider}::${c.item.external_id}`, c);
+      continue;
+    }
+    const key = `${c.item.type}::${canon}`;
+    const existing = byTypeCanon.get(key);
+    if (!existing) {
+      byTypeCanon.set(key, c);
+      continue;
+    }
+
+    const preferNew =
+      c.providerRank > existing.providerRank ||
+      (c.providerRank === existing.providerRank &&
+        richnessScore(c.item) > richnessScore(existing.item));
+
+    if (preferNew) {
+      mergeMissingFields(c.item, existing.item);
+      byTypeCanon.set(key, c);
+    } else {
+      mergeMissingFields(existing.item, c.item);
+    }
+  }
+
+  const finalCandidates = Array.from(byTypeCanon.values());
+  const qKey = canonicalKey(query);
+
+  // Relevance sort: exact > startsWith > contains > other
+  finalCandidates.sort((a, b) => {
+    const relDiff = relevanceScore(b, qKey) - relevanceScore(a, qKey);
+    if (relDiff !== 0) return relDiff;
+
+    const aHasCover = a.item.cover_url ? 1 : 0;
+    const bHasCover = b.item.cover_url ? 1 : 0;
+    if (bHasCover !== aHasCover) return bHasCover - aHasCover;
+
+    const richDiff = richnessScore(b.item) - richnessScore(a.item);
+    if (richDiff !== 0) return richDiff;
+
+    const ratingDiff = (b.item.metadata.rating ?? 0) -
+      (a.item.metadata.rating ?? 0);
+    if (ratingDiff !== 0) return ratingDiff;
+
+    return 0;
+  });
+
+  return finalCandidates.map((c) => c.item);
 }
+
+// --- Handler ---
+serve(async (req) => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  try {
+    const body = await req.json();
+    const query = typeof body?.query === "string" ? body.query.trim() : "";
+    if (!query) {
+      throw new Error("El parámetro query es obligatorio");
+    }
+
+    const requestedTypes = parseRequestedTypes(body?.types);
+
+    const tasks: Promise<InternalCandidate[]>[] = [];
+
+    if (!requestedTypes || requestedTypes.has("game")) {
+      tasks.push(searchIGDB(query).catch(logError("IGDB")));
+    }
+    if (
+      !requestedTypes ||
+      requestedTypes.has("show") ||
+      requestedTypes.has("movie")
+    ) {
+      tasks.push(searchTMDB(query, requestedTypes).catch(logError("TMDB")));
+    }
+    if (
+      !requestedTypes ||
+      requestedTypes.has("anime") ||
+      requestedTypes.has("manga")
+    ) {
+      tasks.push(searchAniList(query, requestedTypes).catch(logError("AniList")));
+    }
+    if (!requestedTypes || requestedTypes.has("book")) {
+      tasks.push(searchBooks(query).catch(logError("Books")));
+    }
+
+    const providerBatches = await Promise.all(tasks);
+    let merged = providerBatches.flat();
+
+    if (requestedTypes) {
+      merged = merged.filter((c) => requestedTypes.has(c.item.type));
+    }
+
+    const results = deduplicateAndSort(merged, query);
+
+    return new Response(JSON.stringify(results), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Error desconocido";
+    console.error("search-universal fatal error:", error);
+    return new Response(JSON.stringify({ error: message }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+      status: 400,
+    });
+  }
+});

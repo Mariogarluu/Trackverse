@@ -1,24 +1,104 @@
 import { Database } from './supabase';
 
-export type UserMediaItem = Database['public']['Tables']['user_media_items']['Row'];
-export type Game = Database['public']['Tables']['catalog_games']['Row'];
-export type Show = Database['public']['Tables']['catalog_shows']['Row'];
-export type Book = Database['public']['Tables']['catalog_books']['Row'];
+export type UserMediaItem = Database['trackverse']['Tables']['user_media_items']['Row'];
+export type Game = Database['trackverse']['Tables']['catalog_games']['Row'];
+export type Show = Database['trackverse']['Tables']['catalog_shows']['Row'];
+export type Movie = Database['trackverse']['Tables']['catalog_movies']['Row'];
+export type Book = Database['trackverse']['Tables']['catalog_books']['Row'];
 
-export type MediaType = 'game' | 'show' | 'book' | 'movie';
+export type MediaType = 'game' | 'show' | 'movie' | 'anime' | 'book' | 'manga';
 export type MediaStatus = 'pending' | 'watching' | 'completed' | 'dropped';
+export type DlcStatus = 'pending' | 'playing' | 'completed' | 'dropped';
+export type DlcType = 'dlc' | 'expansion' | 'season_pass';
+export type RelationType =
+    | 'sequel'
+    | 'prequel'
+    | 'spinoff'
+    | 'adaptation'
+    | 'remake'
+    | 'same_franchise'
+    | 'recommendation';
+export type NotificationType =
+    | 'new_episode'
+    | 'new_season'
+    | 'new_chapter'
+    | 'new_dlc'
+    | 'new_spinoff'
+    | 'new_sequel';
+
+export interface MediaDlc {
+    id?: string;
+    parent_game_id?: string;
+    external_id: string | null;
+    title: string;
+    cover_url?: string | null;
+    release_date?: string | null;
+    time_to_beat_hours?: number | null;
+    dlc_type: DlcType;
+    status?: DlcStatus;
+    progress_hours?: number;
+    user_dlc_id?: string;
+}
+
+export interface MediaRelation {
+    id?: string;
+    provider?: string;
+    source_type?: MediaType;
+    source_external_id?: string;
+    target_type?: MediaType;
+    target_external_id?: string;
+    target_title?: string;
+    target_cover_url?: string | null;
+    external_id: string;
+    type: MediaType;
+    title: string;
+    cover_url: string | null;
+    relation_type: RelationType;
+    release_date?: string | null;
+}
+
+export interface UserNotification {
+    id: string;
+    user_id: string;
+    type: NotificationType;
+    title: string;
+    message: string | null;
+    media_type: MediaType | null;
+    external_id: string | null;
+    read: boolean;
+    dedup_key?: string | null;
+    created_at: string;
+}
+
+export interface MediaChapter {
+    id: string;
+    book_id: string;
+    chapter_number: number;
+    volume_number?: number | null;
+    title: string | null;
+    release_date?: string | null;
+    external_id?: string | null;
+    read: boolean;
+    read_at?: string | null;
+    user_chapter_id?: string;
+}
 
 // Combined interface for UI/Search logic
 export interface UniversalMediaItem {
     id: string;
     external_id?: string;
+    provider?: string;
     type: MediaType;
     title: string;
     cover_url: string | null;
+    backdrop_url?: string | null;
     metadata: {
-        creator?: string | null; // developer/author/network
-        total_prog?: number | null; // time_to_beat/episodes/pages
-        extra_info?: string | null; // platform/is_anime/type
+        creator?: string | null; // developer/author/network/studio
+        total_prog?: number | null; // hours (game) / episodes (show, anime) / minutes (movie) / pages (book) / chapters (manga)
+        total_volumes?: number | null;
+        year?: number | null;
+        release_status?: string | null;
+        extra_info?: string | null; // platform/seasons/type/year
         rating?: number | null;
     };
     description?: string | null;

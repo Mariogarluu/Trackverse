@@ -1,43 +1,51 @@
 import { Injectable, inject } from '@angular/core';
 import { SupabaseService } from './supabase.service';
-import { UniversalMediaItem, MediaType, MediaStatus } from '../models/media';
-import { PostgrestSingleResponse } from '@supabase/supabase-js';
+import {
+    DlcStatus,
+    MediaChapter,
+    MediaDlc,
+    MediaRelation,
+    MediaStatus,
+    MediaType,
+    UniversalMediaItem,
+    UserNotification
+} from '../models/media';
+import { TrackNewItemResponse } from '../models/supabase';
 
 @Injectable({
     providedIn: 'root'
 })
 /**
  * Servicio encargado de la gestión de elementos multimedia.
- * 
- * Maneja la obtención de la biblioteca del usuario, la actualización del progreso
- * y el cálculo de porcentajes de completado para juegos, series y libros.
+ *
+ * Maneja la obtención de la biblioteca del usuario, el seguimiento de los 6 tipos
+ * (`game`, `show`, `movie`, `anime`, `book`, `manga`), DLCs, capítulos de manga,
+ * relaciones entre obras y notificaciones.
  */
 export class MediaService {
     private supabase = inject(SupabaseService);
 
     /**
      * Calcula el porcentaje de completado de un ítem.
-     * 
-     * Lógica: (progreso_actual / total_en_catálogo) * 100
-     * 
-     * @param item El ítem multimedia del cual calcular el progreso.
-     * @returns El porcentaje de progreso (0-100).
+     *
+     * Unidades por tipo:
+     * - game: horas (`time_to_beat`)
+     * - show / anime: episodios (`total_episodes`)
+     * - movie: minutos (`runtime`)
+     * - book: páginas (`total_pages`)
+     * - manga: capítulos (`total_chapters`)
      */
     calculateProgressPercentage(item: UniversalMediaItem): number {
-        if (!item.tracking || !item.metadata.total_prog) return 0;
-
-        // Safety check for 0 total to avoid division by zero
-        if (item.metadata.total_prog === 0) return 0;
+        if (!item.tracking || !item.metadata.total_prog || item.metadata.total_prog <= 0) {
+            return 0;
+        }
 
         const percent = (item.tracking.progress / item.metadata.total_prog) * 100;
-        return Math.min(Math.round(percent), 100); // Cap at 100%
+        return Math.min(Math.round(percent), 100);
     }
 
     /**
      * Obtiene todos los ítems seguidos por un usuario y los normaliza.
-     * 
-     * @param userId El ID del usuario.
-     * @returns Una promesa con la lista de ítems multimedia.
      */
     async getLibrary(userId: string): Promise<UniversalMediaItem[]> {
         const { data, error } = await this.supabase.getUserMediaItems(userId);
@@ -49,124 +57,156 @@ export class MediaService {
 
     /**
      * Actualiza el estado, calificación o progreso de un ítem.
-     * 
-     * @param itemId El ID del ítem en la tabla `user_media_items`.
-     * @param updates Objeto con los campos a actualizar.
      */
     async updateTracking(itemId: string, updates: {
-        status?: MediaStatus,
-        progress?: number,
-        rating?: number
+        status?: MediaStatus;
+        progress?: number;
+        rating?: number | null;
     }) {
-        return await (this.supabase.client
-            .from('user_media_items') as any)
+        return await this.supabase.client
+            .from('user_media_items')
             .update(updates)
             .eq('id', itemId);
     }
 
     /**
      * Elimina un ítem de la biblioteca del usuario.
-     * Borra la fila de `user_media_items` por su ID.
      */
     async deleteTracking(itemId: string) {
-        return await (this.supabase.client
-            .from('user_media_items') as any)
+        return await this.supabase.client
+            .from('user_media_items')
             .delete()
             .eq('id', itemId);
     }
 
     /**
-     * Añade un nuevo ítem al seguimiento del usuario.
-     * 
-     * Utiliza una función RPC ('track_new_item') para:
-     * 1. Verificar si el ítem ya existe en el catálogo (por external_id).
-     * 2. Si no existe, crearlo (usando title, cover, metadata).
-     * 3. Crear la relación en user_media_items.
-     * 
-     * @param userId El ID del usuario.
-     * @param item El objeto UniversalMediaItem completo (obtenido de la búsqueda).
+     * Añade un nuevo ítem al seguimiento del usuario mediante la RPC `track_new_item`.
+     * Devuelve `{ data, error }` con `data.tracking_id` accesible.
      */
-    async trackItem(userId: string, item: UniversalMediaItem) {
-        const creator = item.metadata?.creator || null;
-        const total = item.metadata?.total_prog || 0; // Maps to time_to_beat / episodes / pages
+    async trackItem(
+        userId: string,
+        item: UniversalMediaItem,
+        status: MediaStatus = 'pending'
+    ): Promise<{ data: TrackNewItemResponse | null; error: any }> {
+        const externalId = item.external_id || item.id;
+        const creator = item.metadata?.creator ?? null;
+        const total = item.metadata?.total_prog ?? 0;
 
-        const { data, error } = await this.supabase.client
-            .rpc('track_new_item', {
-                p_user_id: userId,
-                p_type: item.type,
-                p_external_id: item.id, // e.g., 'game-123'
-                p_title: item.title,
-                p_cover_url: item.cover_url,
-                p_creator: creator,
-                p_total: total,
-                p_status: 'pending'
-            } as any);
+        const { data, error } = await this.supabase.client.rpc('track_new_item', {
+            p_user_id: userId,
+            p_type: item.type,
+            p_external_id: externalId,
+            p_title: item.title,
+            p_cover_url: item.cover_url ?? null,
+            p_creator: creator,
+            p_total: total,
+            p_status: status,
+            p_backdrop_url: item.backdrop_url ?? null,
+            p_description: item.description ?? null
+        });
 
         if (error) {
-            console.warn('RPC track_new_item failed (likely missing). Falling back to client-side logic.', error);
-            // Fallback: Client-side logic
-            return this.trackItemClientSide(userId, item, creator, total);
+            console.warn('RPC track_new_item failed, falling back to client-side logic.', error);
+            return this.trackItemClientSide(userId, item, creator, total, status);
         }
 
-        if (item.type === 'show') {
-            // Trigger background sync for shows if needed
-            // For now, reliance on RPC is sufficient for basic tracking
-        }
-
-        return { data, error };
+        return { data: data as TrackNewItemResponse | null, error: null };
     }
 
     /**
-     * Fallback logic to track items if the RPC is missing.
-     * Performs the Check -> Insert Catalog -> Insert Tracking flow manually.
+     * Fallback si la RPC `track_new_item` no está disponible.
+     * Soporta los 6 tipos: game, show, anime, movie, book, manga.
      */
-    async trackItemClientSide(userId: string, item: UniversalMediaItem, creator: string | null, total: number) {
-        // 1. Determine Table and Fields
-        let catalogTable = '';
-        let foreignKey = '';
-        let payload: any = {
-            title: item.title,
-            cover_url: item.cover_url,
-            external_id: item.id
-        };
+    async trackItemClientSide(
+        userId: string,
+        item: UniversalMediaItem,
+        creator: string | null,
+        total: number,
+        status: MediaStatus = 'pending'
+    ): Promise<{ data: TrackNewItemResponse | null; error: any }> {
+        const externalId = item.external_id || item.id;
+        const nonZeroTotal = total > 0 ? total : null;
+
+        let catalogTable: 'catalog_games' | 'catalog_shows' | 'catalog_books' | 'catalog_movies';
+        let foreignKey: 'game_id' | 'show_id' | 'book_id' | 'movie_id';
+        let payload: Record<string, any>;
 
         if (item.type === 'game') {
             catalogTable = 'catalog_games';
             foreignKey = 'game_id';
-            payload.developer = creator;
-            payload.time_to_beat = total;
-        } else if (item.type === 'show') {
+            payload = {
+                external_id: externalId,
+                title: item.title,
+                cover_url: item.cover_url ?? null,
+                backdrop_url: item.backdrop_url ?? null,
+                description: item.description ?? null,
+                developer: creator,
+                time_to_beat: nonZeroTotal
+            };
+        } else if (item.type === 'show' || item.type === 'anime') {
+            const isAnime = item.type === 'anime';
             catalogTable = 'catalog_shows';
             foreignKey = 'show_id';
-            payload.total_episodes = total;
-            payload.network = creator;
-        } else if (item.type === 'book') {
+            payload = {
+                external_id: externalId,
+                provider: item.provider || (isAnime ? 'anilist' : 'tmdb'),
+                title: item.title,
+                cover_url: item.cover_url ?? null,
+                backdrop_url: item.backdrop_url ?? null,
+                description: item.description ?? null,
+                network: creator,
+                total_episodes: nonZeroTotal !== null ? Math.round(nonZeroTotal) : null,
+                is_anime: isAnime
+            };
+        } else if (item.type === 'book' || item.type === 'manga') {
+            const isManga = item.type === 'manga';
+            const inferredProvider = isManga
+                ? 'anilist'
+                : externalId.startsWith('ol-') || externalId.startsWith('openlibrary-')
+                    ? 'open_library'
+                    : 'google_books';
             catalogTable = 'catalog_books';
             foreignKey = 'book_id';
-            payload.author = creator;
-            payload.total_pages = total;
+            payload = {
+                external_id: externalId,
+                provider: item.provider || inferredProvider,
+                title: item.title,
+                cover_url: item.cover_url ?? null,
+                backdrop_url: item.backdrop_url ?? null,
+                description: item.description ?? null,
+                author: creator,
+                total_pages: !isManga && nonZeroTotal !== null ? Math.round(nonZeroTotal) : null,
+                total_chapters: isManga && nonZeroTotal !== null ? Math.round(nonZeroTotal) : null,
+                total_volumes: item.metadata?.total_volumes ?? null,
+                type: isManga ? 'manga' : 'book'
+            };
         } else if (item.type === 'movie') {
             catalogTable = 'catalog_movies';
             foreignKey = 'movie_id';
-            // payload.release_date is handled if data exists, but minimal payload:
-            payload.runtime = total;
+            payload = {
+                external_id: externalId,
+                title: item.title,
+                poster_path: item.cover_url ?? null,
+                backdrop_url: item.backdrop_url ?? null,
+                overview: item.description ?? null,
+                runtime: nonZeroTotal !== null ? Math.round(nonZeroTotal) : null
+            };
         } else {
-            throw new Error('Invalid Type');
+            return { data: null, error: new Error(`Invalid media type: ${item.type}`) };
         }
 
-        // 2. Check Catalog
-        const { data: existing, error: findError } = await this.supabase.client
-            .from(catalogTable)
+        // 1. Check Catalog
+        const { data: existing } = await (this.supabase.client
+            .from(catalogTable) as any)
             .select('id')
-            .eq('external_id', item.id)
+            .eq('external_id', externalId)
             .maybeSingle();
 
-        let catalogId;
+        let catalogId: string;
 
-        if (existing) {
-            catalogId = (existing as any).id;
+        if (existing?.id) {
+            catalogId = existing.id;
         } else {
-            // 3. Insert into Catalog
             const { data: created, error: createError } = await (this.supabase.client
                 .from(catalogTable) as any)
                 .insert(payload)
@@ -174,85 +214,418 @@ export class MediaService {
                 .single();
 
             if (createError) {
-                // Optimization: Concurrency might cause duplicate key error if another user inserted it just now.
-                // Retry fetch
-                const { data: retry } = await this.supabase.client
-                    .from(catalogTable)
+                const { data: retry } = await (this.supabase.client
+                    .from(catalogTable) as any)
                     .select('id')
-                    .eq('external_id', item.id)
+                    .eq('external_id', externalId)
                     .maybeSingle();
 
-                if (retry) catalogId = (retry as any).id;
-                else throw createError; // Real error
+                if (retry?.id) {
+                    catalogId = retry.id;
+                } else {
+                    return { data: null, error: createError };
+                }
             } else {
                 catalogId = created.id;
             }
         }
 
-        // 4. Insert Tracking
-        const trackingPayload = {
-            user_id: userId,
-            status: 'pending',
-            [foreignKey]: catalogId
-        };
-
-        return await (this.supabase.client
+        // 2. Check existing tracking to avoid duplicate error
+        const { data: existingTrack } = await (this.supabase.client
             .from('user_media_items') as any)
-            .insert(trackingPayload)
-            .select();
+            .select('id')
+            .eq('user_id', userId)
+            .eq(foreignKey, catalogId)
+            .maybeSingle();
+
+        if (existingTrack?.id) {
+            return {
+                data: {
+                    success: true,
+                    tracking_id: existingTrack.id,
+                    catalog_id: catalogId,
+                    is_new: false
+                },
+                error: null
+            };
+        }
+
+        // 3. Insert Tracking
+        const { data: inserted, error: insertError } = await (this.supabase.client
+            .from('user_media_items') as any)
+            .insert({
+                user_id: userId,
+                status,
+                [foreignKey]: catalogId
+            })
+            .select('id')
+            .single();
+
+        if (insertError || !inserted?.id) {
+            return { data: null, error: insertError };
+        }
+
+        return {
+            data: {
+                success: true,
+                tracking_id: inserted.id,
+                catalog_id: catalogId,
+                is_new: true
+            },
+            error: null
+        };
     }
 
-    // Reuse logic or centralize this mapper if used in multiple places
-    private mapToUniversal(dbItem: any): UniversalMediaItem {
+    /**
+     * Obtiene las relaciones de una obra (secuelas, precuelas, spin-offs, franquicia)
+     * desde `trackverse.media_relations`.
+     */
+    async getMediaRelations(sourceExternalId: string): Promise<MediaRelation[]> {
+        if (!sourceExternalId) return [];
+
+        const { data, error } = await this.supabase.client
+            .from('media_relations')
+            .select('*')
+            .eq('source_external_id', sourceExternalId)
+            .order('release_date', { ascending: true, nullsFirst: false });
+
+        if (error || !data) return [];
+
+        return data.map((row) => ({
+            id: row.id,
+            source_type: row.source_type,
+            source_external_id: row.source_external_id,
+            target_type: row.target_type,
+            target_external_id: row.target_external_id,
+            target_title: row.target_title,
+            target_cover_url: row.target_cover_url,
+            external_id: row.target_external_id,
+            type: row.target_type,
+            title: row.target_title,
+            cover_url: row.target_cover_url,
+            relation_type: row.relation_type,
+            release_date: row.release_date
+        }));
+    }
+
+    /**
+     * Obtiene los DLCs / expansiones de un juego y los combina con el progreso del usuario si existe.
+     */
+    async getGameDlcs(gameId: string, userId?: string): Promise<MediaDlc[]> {
+        if (!gameId) return [];
+
+        const { data: dlcs, error } = await this.supabase.client
+            .from('catalog_dlcs')
+            .select('*')
+            .eq('parent_game_id', gameId)
+            .order('release_date', { ascending: true, nullsFirst: false });
+
+        if (error || !dlcs) return [];
+
+        const userDlcMap = new Map<string, { id: string; status: DlcStatus; progress_hours: number }>();
+        if (userId) {
+            const { data: userDlcs } = await this.supabase.client
+                .from('user_dlcs')
+                .select('id, dlc_id, status, progress_hours')
+                .eq('user_id', userId)
+                .eq('game_id', gameId);
+
+            for (const ud of userDlcs || []) {
+                userDlcMap.set(ud.dlc_id, {
+                    id: ud.id,
+                    status: ud.status,
+                    progress_hours: Number(ud.progress_hours) || 0
+                });
+            }
+        }
+
+        return dlcs.map((dlc) => {
+            const userState = userDlcMap.get(dlc.id);
+            return {
+                id: dlc.id,
+                parent_game_id: dlc.parent_game_id,
+                external_id: dlc.external_id,
+                title: dlc.title,
+                cover_url: dlc.cover_url,
+                release_date: dlc.release_date,
+                time_to_beat_hours: dlc.time_to_beat_hours,
+                dlc_type: dlc.dlc_type,
+                status: userState?.status ?? 'pending',
+                progress_hours: userState?.progress_hours ?? 0,
+                user_dlc_id: userState?.id
+            };
+        });
+    }
+
+    /**
+     * Crea o actualiza el estado de un DLC para un usuario en `trackverse.user_dlcs`.
+     */
+    async updateDlcStatus(
+        userId: string,
+        gameId: string,
+        dlcId: string,
+        status: DlcStatus,
+        progressHours?: number
+    ) {
+        const payload: {
+            user_id: string;
+            game_id: string;
+            dlc_id: string;
+            status: DlcStatus;
+            progress_hours?: number;
+        } = {
+            user_id: userId,
+            game_id: gameId,
+            dlc_id: dlcId,
+            status
+        };
+
+        if (progressHours !== undefined) {
+            payload.progress_hours = progressHours;
+        }
+
+        return await this.supabase.client
+            .from('user_dlcs')
+            .upsert(payload, { onConflict: 'user_id,dlc_id' })
+            .select()
+            .single();
+    }
+
+    /**
+     * Obtiene los capítulos de un manga y el estado de lectura del usuario si se provee `userId`.
+     */
+    async getMangaChapters(bookId: string, userId?: string): Promise<MediaChapter[]> {
+        if (!bookId) return [];
+
+        const pageSize = 1000;
+        const allChapters: any[] = [];
+        let from = 0;
+
+        while (true) {
+            const { data, error } = await this.supabase.client
+                .from('catalog_chapters')
+                .select('*')
+                .eq('book_id', bookId)
+                .order('chapter_number', { ascending: true })
+                .range(from, from + pageSize - 1);
+
+            if (error || !data || data.length === 0) break;
+            allChapters.push(...data);
+            if (data.length < pageSize) break;
+            from += pageSize;
+        }
+
+        if (allChapters.length === 0) return [];
+
+        const userChapterMap = new Map<string, { id: string; read: boolean; read_at: string | null }>();
+        if (userId) {
+            let ucFrom = 0;
+            while (true) {
+                const { data: userChapters, error: ucError } = await this.supabase.client
+                    .from('user_chapters')
+                    .select('id, chapter_id, read, read_at')
+                    .eq('user_id', userId)
+                    .eq('book_id', bookId)
+                    .range(ucFrom, ucFrom + pageSize - 1);
+
+                if (ucError || !userChapters || userChapters.length === 0) break;
+                for (const uc of userChapters) {
+                    userChapterMap.set(uc.chapter_id, {
+                        id: uc.id,
+                        read: uc.read,
+                        read_at: uc.read_at
+                    });
+                }
+                if (userChapters.length < pageSize) break;
+                ucFrom += pageSize;
+            }
+        }
+
+        return allChapters.map((ch) => {
+            const userState = userChapterMap.get(ch.id);
+            return {
+                id: ch.id,
+                book_id: ch.book_id,
+                chapter_number: Number(ch.chapter_number),
+                volume_number: ch.volume_number,
+                title: ch.title,
+                release_date: ch.release_date,
+                external_id: ch.external_id,
+                read: Boolean(userState?.read),
+                read_at: userState?.read_at ?? null,
+                user_chapter_id: userState?.id
+            };
+        });
+    }
+
+    /**
+     * Marca o desmarca un capítulo de manga como leído en `trackverse.user_chapters`.
+     */
+    async toggleChapterRead(userId: string, bookId: string, chapterId: string, read: boolean) {
+        return await this.supabase.client
+            .from('user_chapters')
+            .upsert(
+                {
+                    user_id: userId,
+                    book_id: bookId,
+                    chapter_id: chapterId,
+                    read,
+                    read_at: read ? new Date().toISOString() : null
+                },
+                { onConflict: 'user_id,chapter_id' }
+            )
+            .select()
+            .single();
+    }
+
+    /**
+     * Obtiene las notificaciones del usuario ordenadas de más reciente a más antigua.
+     */
+    async getNotifications(userId: string): Promise<UserNotification[]> {
+        if (!userId) return [];
+
+        const { data, error } = await this.supabase.client
+            .from('user_notifications')
+            .select('*')
+            .eq('user_id', userId)
+            .order('created_at', { ascending: false })
+            .limit(50);
+
+        if (error || !data) return [];
+        return data;
+    }
+
+    /**
+     * Marca una notificación como leída.
+     */
+    async markNotificationRead(notificationId: string) {
+        return await this.supabase.client
+            .from('user_notifications')
+            .update({ read: true })
+            .eq('id', notificationId);
+    }
+
+    /**
+     * Marca todas las notificaciones no leídas del usuario como leídas.
+     */
+    async markAllNotificationsRead(userId: string) {
+        return await this.supabase.client
+            .from('user_notifications')
+            .update({ read: true })
+            .eq('user_id', userId)
+            .eq('read', false);
+    }
+
+    /**
+     * Normaliza una fila de `user_media_items` (con joins de catálogo) a `UniversalMediaItem`.
+     */
+    mapToUniversal(dbItem: any): UniversalMediaItem {
         let type: MediaType = 'game';
         let title = '';
-        let cover = '';
-        let metadata: any = {};
-        let total = 0;
+        let cover: string | null = null;
+        let backdrop: string | null = null;
+        let description: string | null = null;
+        let provider: string | undefined;
+        let metadata: UniversalMediaItem['metadata'] = {};
         let externalId: string | undefined;
 
         if (dbItem.game) {
+            const total = Number(dbItem.game.time_to_beat) || 0;
             type = 'game';
             title = dbItem.game.title;
-            cover = dbItem.game.cover_url;
-            total = dbItem.game.time_to_beat || 0;
-            externalId = dbItem.game.external_id;
-            metadata = { creator: dbItem.game.developer, extra_info: dbItem.game.platforms?.join(', '), total_prog: total };
+            cover = dbItem.game.cover_url ?? null;
+            backdrop = dbItem.game.backdrop_url ?? null;
+            description = dbItem.game.description ?? null;
+            provider = 'igdb';
+            externalId = dbItem.game.external_id ?? undefined;
+            metadata = {
+                creator: dbItem.game.developer,
+                extra_info: dbItem.game.platforms?.join(', ') || (dbItem.game.release_year ? String(dbItem.game.release_year) : 'Videojuego'),
+                total_prog: total,
+                year: dbItem.game.release_year ?? null,
+                rating: dbItem.game.rating ?? null,
+                release_status: dbItem.game.release_status ?? null
+            };
         } else if (dbItem.show) {
-            type = 'show';
-            title = dbItem.show.title;
-            cover = dbItem.show.cover_url;
-            externalId = dbItem.show.external_id;
-            // For shows, progress might be episodes
-            total = dbItem.show.total_episodes || 0;
+            const isAnime =
+                Boolean(dbItem.show.is_anime) ||
+                dbItem.show.provider === 'anilist' ||
+                Boolean(dbItem.show.external_id?.startsWith('anime-'));
+            const total = dbItem.show.total_episodes || 0;
             const seasons = dbItem.show.total_seasons;
-            metadata = { creator: dbItem.show.network, extra_info: seasons ? `${seasons} Seasons` : 'Seasons N/A', total_prog: total };
+            type = isAnime ? 'anime' : 'show';
+            title = dbItem.show.title;
+            cover = dbItem.show.cover_url ?? null;
+            backdrop = dbItem.show.backdrop_url ?? null;
+            description = dbItem.show.description ?? null;
+            provider = dbItem.show.provider ?? (isAnime ? 'anilist' : 'tmdb');
+            externalId = dbItem.show.external_id ?? undefined;
+            metadata = {
+                creator: dbItem.show.network,
+                extra_info: isAnime
+                    ? (total ? `${total} eps · Anime` : 'Anime')
+                    : (seasons ? `${seasons} temporadas` : 'Serie de TV'),
+                total_prog: total,
+                rating: dbItem.show.rating ?? null,
+                release_status: dbItem.show.release_status ?? null
+            };
         } else if (dbItem.book) {
-            type = 'book';
+            const isManga =
+                dbItem.book.type === 'manga' ||
+                Boolean(dbItem.book.external_id?.startsWith('manga-'));
+            const total = isManga
+                ? (dbItem.book.total_chapters || 0)
+                : (dbItem.book.total_pages || 0);
+            type = isManga ? 'manga' : 'book';
             title = dbItem.book.title;
-            cover = dbItem.book.cover_url;
-            total = dbItem.book.total_pages || 0;
-            externalId = dbItem.book.external_id;
-            metadata = { creator: dbItem.book.author, extra_info: dbItem.book.type, total_prog: total };
+            cover = dbItem.book.cover_url ?? null;
+            backdrop = dbItem.book.backdrop_url ?? null;
+            description = dbItem.book.description ?? null;
+            provider = dbItem.book.provider ?? (isManga ? 'anilist' : 'google_books');
+            externalId = dbItem.book.external_id ?? undefined;
+            metadata = {
+                creator: dbItem.book.author,
+                extra_info: isManga
+                    ? (dbItem.book.total_chapters ? `${dbItem.book.total_chapters} caps` : 'Manga')
+                    : (dbItem.book.type || 'Libro'),
+                total_prog: total,
+                total_volumes: dbItem.book.total_volumes ?? null,
+                rating: dbItem.book.rating ?? null,
+                release_status: dbItem.book.release_status ?? null
+            };
         } else if (dbItem.movie) {
+            const total = dbItem.movie.runtime || 0;
+            const yearStr = dbItem.movie.release_date ? String(dbItem.movie.release_date).split('-')[0] : null;
             type = 'movie';
             title = dbItem.movie.title;
-            cover = dbItem.movie.poster_path; // or cover_url if strict
-            total = dbItem.movie.runtime || 0;
-            externalId = dbItem.movie.external_id;
-            metadata = { creator: 'Movie', extra_info: dbItem.movie.release_date ? dbItem.movie.release_date.split('-')[0] : 'N/A', total_prog: total };
+            cover = dbItem.movie.poster_path ?? null;
+            backdrop = dbItem.movie.backdrop_url ?? null;
+            description = dbItem.movie.overview ?? null;
+            provider = 'tmdb';
+            externalId = dbItem.movie.external_id ?? undefined;
+            metadata = {
+                creator: 'Película',
+                extra_info: yearStr || 'Película',
+                total_prog: total,
+                year: yearStr ? Number(yearStr) : null,
+                rating: dbItem.movie.vote_average ?? null,
+                release_status: dbItem.movie.release_status ?? null
+            };
         }
 
         return {
             id: dbItem.id,
             external_id: externalId,
+            provider,
             type,
             title,
             cover_url: cover,
+            backdrop_url: backdrop,
+            description,
             metadata,
             tracking: {
                 status: dbItem.status,
-                progress: dbItem.progress,
+                progress: Number(dbItem.progress) || 0,
                 rating: dbItem.rating,
                 id: dbItem.id
             }

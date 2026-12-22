@@ -5,7 +5,7 @@ import { SupabaseService } from '../../core/supabase.service';
 import { ToastService } from '../../core/toast.service';
 import { Database } from '../../models/supabase';
 
-type Profile = Database['public']['Tables']['profiles']['Row'];
+type Profile = Database['trackverse']['Tables']['profiles']['Row'];
 
 @Component({
   selector: 'app-edit-profile-modal',

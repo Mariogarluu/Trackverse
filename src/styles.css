@@ -2,49 +2,177 @@
 @tailwind components;
 @tailwind utilities;
 
-html,
-body {
-    height: 100%;
+:root {
+  color-scheme: dark;
+  accent-color: #6366F1;
+
+  --bg-canvas: #0B0D12;
+  --bg-surface: #12151C;
+  --bg-elevated: #181C26;
+  --border-hairline: rgba(255, 255, 255, 0.07);
+  --text-primary: #F5F7FA;
+  --text-secondary: #8E95A5;
+  --accent: #6366F1;
+  --gold: #E5A93C;
+
+  /* Thumb contrast >= 3:1 against #0B0D12 canvas */
+  --scrollbar-thumb: #5A6275;
+  --scrollbar-track: #0B0D12;
+
+  /* Surface-derived skeleton tones in oklab */
+  --skeleton-tone: color-mix(in oklab, var(--bg-surface) 84%, var(--text-primary));
+  --skeleton-highlight: color-mix(in oklab, var(--bg-elevated) 72%, var(--text-primary));
+}
+
+@media (forced-colors: active) {
+  :root {
+    --skeleton-tone: GrayText;
+    --skeleton-highlight: GrayText;
+  }
+}
+
+html {
+  height: 100%;
+  background-color: var(--bg-canvas);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  scrollbar-width: thin;
 }
 
 body {
-    margin: 0;
-    font-family: 'Inter', 'Roboto', sans-serif;
-    @apply bg-background-light dark:bg-background-dark;
+  min-height: 100%;
+  margin: 0;
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* Custom Scrollbar for Webkit */
-::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+h1, h2, h3, .font-display {
+  font-family: 'Space Grotesk', 'Plus Jakarta Sans', system-ui, sans-serif;
 }
 
-::-webkit-scrollbar-track {
-    background: transparent;
+::selection {
+  background-color: rgba(99, 102, 241, 0.35);
+  color: #FFFFFF;
 }
 
-::-webkit-scrollbar-thumb {
-    @apply bg-slate-300 dark:bg-slate-700 rounded-full;
-}
+/* Legacy WebKit scrollbar fallback only when standard scrollbar-color is unsupported */
+@supports not (scrollbar-color: auto) {
+  html {
+    scrollbar-width: auto;
+  }
 
-::-webkit-scrollbar-thumb:hover {
-    @apply bg-slate-400 dark:bg-slate-600;
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #6E778C;
+  }
 }
 
 @layer utilities {
-    .animate-fade-in-up {
-        animation: fadeInUp 0.5s ease-out forwards;
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .scrollbar-hide {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .scrollbar-hide::-webkit-scrollbar {
+    display: none;
+  }
+
+  .animate-fade-in {
+    animation: fadeIn 0.35s ease-out forwards;
+  }
+
+  .animate-fade-in-up {
+    animation: fadeInUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .animate-scale-up {
+    animation: scaleUp 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+
+  .skeleton-block {
+    background-color: var(--skeleton-tone);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .skeleton-block {
+      background-image: linear-gradient(
+        110deg,
+        transparent 0%,
+        transparent 35%,
+        var(--skeleton-highlight) 50%,
+        transparent 65%,
+        transparent 100%
+      );
+      background-size: 220% 100%;
+      background-attachment: fixed;
+      animation: skeletonShimmer 1.8s linear infinite;
     }
+  }
+
+  @media (forced-colors: active) {
+    .skeleton-block {
+      forced-color-adjust: none;
+      background-image: none;
+      animation: none;
+    }
+  }
+}
+
+@keyframes skeletonShimmer {
+  from {
+    background-position: 180% 0;
+  }
+  to {
+    background-position: -40% 0;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 @keyframes fadeInUp {
-    from {
-        opacity: 0;
-        transform: translateY(20px);
-    }
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
 
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
+@keyframes scaleUp {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
 }

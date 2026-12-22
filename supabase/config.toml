@@ -4,3 +4,8 @@ verify_jwt = false
 [functions.media-details]
 verify_jwt = false
 
+[functions.sync-show-details]
+verify_jwt = true
+
+[functions.sync-catalog-updates]
+verify_jwt = true

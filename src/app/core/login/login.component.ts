@@ -10,205 +10,274 @@ import { ToastService } from '../toast.service';
   standalone: true,
   imports: [CommonModule, FormsModule],
   template: `
-    <div class="min-h-screen flex flex-col items-center justify-center bg-background-light dark:bg-background-dark p-6 text-center">
-      
-      <div class="mb-8">
-        <!-- Logo -->
-        <div class="mx-auto flex justify-center mb-6">
-             <img src="/Tackverse_logo_completo.png" alt="TrackVerse Logo" class="w-full h-auto max-w-[200px]" width="200" height="auto" loading="eager">
-        </div>
-        <p class="text-slate-500 mt-2">Tu universo de entretenimiento social.</p>
-      </div>
+    <div class="relative min-h-screen w-full overflow-hidden bg-canvas text-ink flex items-center justify-center lg:justify-start">
+      <!-- Cinematic Full-Bleed Backdrop -->
+      <img
+        src="assets/hero-auth-bg.jpg"
+        alt=""
+        aria-hidden="true"
+        fetchpriority="high"
+        class="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-right opacity-90"
+      >
+      <!-- Directional Editorial Scrim -->
+      <div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-canvas via-canvas/85 to-canvas/35"></div>
+      <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-canvas/80 via-transparent to-canvas/40"></div>
 
-      <div class="w-full max-w-sm flex flex-col gap-4">
-        
-        <!-- Login Form -->
-        <div class="bg-surface-light dark:bg-surface-dark p-6 rounded-2xl shadow-sm border border-slate-100 dark:border-slate-800 text-left">
-            
-            <!-- Auth Method Selector -->
-            <div class="flex gap-2 mb-6 bg-slate-100 dark:bg-slate-800/50 p-1.5 rounded-xl">
-                <button 
-                  type="button" 
-                  (click)="setLoginMode('password')" 
-                  [class.bg-white]="loginMode() === 'password'" 
-                  [class.dark:bg-slate-700]="loginMode() === 'password'" 
-                  [class.shadow-sm]="loginMode() === 'password'" 
-                  [class.text-slate-500]="loginMode() !== 'password'"
-                  class="flex-1 py-2 text-sm font-bold rounded-lg transition-all text-slate-800 dark:text-slate-200">
-                  Contraseña
-                </button>
-                <button 
-                  type="button" 
-                  (click)="setLoginMode('otp')" 
-                  [class.bg-white]="loginMode() === 'otp'" 
-                  [class.dark:bg-slate-700]="loginMode() === 'otp'" 
-                  [class.shadow-sm]="loginMode() === 'otp'" 
-                  [class.text-slate-500]="loginMode() !== 'otp'"
-                  class="flex-1 py-2 text-sm font-bold rounded-lg transition-all text-slate-800 dark:text-slate-200">
-                  Código al Correo
-                </button>
+      <!-- Auth Panel -->
+      <div class="relative z-10 w-full max-w-[440px] px-6 py-10 lg:ml-20 xl:ml-28 animate-fade-in-up">
+
+        <!-- Brand -->
+        <div class="mb-8">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-9 h-9 rounded-xl bg-elevated/90 border border-white/10 backdrop-blur-md flex items-center justify-center">
+              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                <path d="M5 17L9.5 7L14 14.5L19 6.5" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="19" cy="6.5" r="2.2" fill="#E5A93C"/>
+                <circle cx="5" cy="17" r="1.5" fill="#F5F7FA"/>
+              </svg>
+            </div>
+            <span class="font-display font-semibold text-xl tracking-tight text-ink">Trackverse</span>
+          </div>
+          <p class="text-sm text-muted leading-relaxed">
+            Tu archivo editorial de cine, series, anime, juegos y lecturas.
+          </p>
+        </div>
+
+        <!-- Dark Frosted Glass Card -->
+        <div class="rounded-2xl bg-surface/75 backdrop-blur-2xl border border-hairline shadow-editorial p-6 sm:p-7">
+
+          <!-- Auth Method Selector -->
+          <div class="flex gap-1 mb-6 bg-canvas/70 border border-hairline p-1 rounded-xl" role="tablist" aria-label="Método de acceso">
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="loginMode() === 'password'"
+              (click)="setLoginMode('password')"
+              [ngClass]="loginMode() === 'password' ? 'bg-elevated text-ink shadow-sm border border-white/10' : 'text-muted hover:text-ink border border-transparent'"
+              class="flex-1 py-2 px-3 text-xs font-medium rounded-lg transition-all"
+            >
+              Contraseña
+            </button>
+            <button
+              type="button"
+              role="tab"
+              [attr.aria-selected]="loginMode() === 'otp'"
+              (click)="setLoginMode('otp')"
+              [ngClass]="loginMode() === 'otp' ? 'bg-elevated text-ink shadow-sm border border-white/10' : 'text-muted hover:text-ink border border-transparent'"
+              class="flex-1 py-2 px-3 text-xs font-medium rounded-lg transition-all"
+            >
+              Código al correo
+            </button>
+          </div>
+
+          <h1 class="font-display text-xl font-semibold tracking-tight text-ink mb-1">
+            <ng-container *ngIf="loginMode() === 'password'">{{ isRegistering() ? 'Crear cuenta' : 'Iniciar sesión' }}</ng-container>
+            <ng-container *ngIf="loginMode() === 'otp'">{{ otpStep() === 'email' ? 'Acceso sin contraseña' : 'Verificar código' }}</ng-container>
+          </h1>
+          <p class="text-xs text-muted mb-5">
+            <ng-container *ngIf="loginMode() === 'password'">
+              {{ isRegistering() ? (registerStep() === 'verify' ? 'Confirma tu correo electrónico.' : 'Empieza a registrar tu colección.') : 'Continúa donde lo dejaste.' }}
+            </ng-container>
+            <ng-container *ngIf="loginMode() === 'otp'">
+              {{ otpStep() === 'email' ? 'Te enviaremos un código de 6 dígitos.' : 'Introduce el código que llegó a tu bandeja.' }}
+            </ng-container>
+          </p>
+
+          <!-- PASSWORD / REGISTER FORM -->
+          <form *ngIf="loginMode() === 'password'" (submit)="onPasswordSubmit()" class="flex flex-col gap-4">
+
+            <!-- Step 1: Login or Register Details -->
+            <ng-container *ngIf="!isRegistering() || registerStep() === 'details'">
+              <div>
+                <label for="login-email" class="text-[11px] font-medium text-muted uppercase tracking-wider mb-1.5 block">Correo electrónico</label>
+                <input
+                  id="login-email"
+                  type="email"
+                  [(ngModel)]="email"
+                  name="email"
+                  autocomplete="email"
+                  required
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-canvas/80 border border-hairline text-sm text-ink placeholder:text-muted/50 focus:border-accent focus:ring-1 focus:ring-accent/40 outline-none transition-colors"
+                  placeholder="ejemplo@trackverse.app"
+                >
+              </div>
+
+              <div>
+                <label for="login-password" class="text-[11px] font-medium text-muted uppercase tracking-wider mb-1.5 block">Contraseña</label>
+                <input
+                  id="login-password"
+                  type="password"
+                  [(ngModel)]="password"
+                  name="password"
+                  [attr.autocomplete]="isRegistering() ? 'new-password' : 'current-password'"
+                  required
+                  minlength="6"
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-canvas/80 border border-hairline text-sm text-ink placeholder:text-muted/50 focus:border-accent focus:ring-1 focus:ring-accent/40 outline-none transition-colors"
+                  placeholder="••••••••"
+                >
+              </div>
+            </ng-container>
+
+            <!-- Step 2: Verify Registration OTP -->
+            <ng-container *ngIf="isRegistering() && registerStep() === 'verify'">
+              <div>
+                <label for="register-otp" class="text-[11px] font-medium text-muted uppercase tracking-wider mb-1.5 block">Código de verificación</label>
+                <p class="text-xs text-muted mb-3">Enviado a <span class="text-ink font-medium">{{ email }}</span></p>
+                <input
+                  id="register-otp"
+                  type="text"
+                  [(ngModel)]="registerOtpCode"
+                  name="registerOtpCode"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  required
+                  maxlength="6"
+                  pattern="[0-9]*"
+                  class="w-full px-4 py-3 text-center font-display text-2xl tracking-[0.45em] tabular-nums font-semibold rounded-xl bg-canvas/80 border border-hairline text-ink placeholder:text-muted/40 focus:border-accent focus:ring-1 focus:ring-accent/40 outline-none transition-colors"
+                  placeholder="000000"
+                >
+              </div>
+            </ng-container>
+
+            <div *ngIf="errorMessage()" role="alert" class="flex items-start gap-2.5 text-rose-300 text-xs bg-rose-500/10 p-3 rounded-xl border border-rose-500/20">
+              <svg class="w-4 h-4 shrink-0 mt-0.5 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 8v4"/>
+                <path d="M12 16h.01"/>
+              </svg>
+              <span>{{ errorMessage() }}</span>
             </div>
 
-            <h2 class="text-xl font-bold mb-4 text-center">
-              <ng-container *ngIf="loginMode() === 'password'">{{ isRegistering() ? 'Crear Cuenta' : 'Iniciar Sesión' }}</ng-container>
-              <ng-container *ngIf="loginMode() === 'otp'">{{ otpStep() === 'email' ? 'Enviar Código' : 'Verificar Código' }}</ng-container>
-            </h2>
+            <div *ngIf="successMessage()" role="status" class="flex items-start gap-2.5 text-emerald-300 text-xs bg-emerald-500/10 p-3 rounded-xl border border-emerald-500/20">
+              <svg class="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="m9 12 2 2 4-4"/>
+              </svg>
+              <span>{{ successMessage() }}</span>
+            </div>
 
-            <!-- PASSWORD / REGISTER FORM -->
-            <form *ngIf="loginMode() === 'password'" (submit)="onPasswordSubmit()" class="flex flex-col gap-4">
-                
-                <!-- Step 1: Login or Register Details -->
-                <ng-container *ngIf="!isRegistering() || registerStep() === 'details'">
-                    <div>
-                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Email</label>
-                        <input 
-                            type="email" 
-                            [(ngModel)]="email" 
-                            name="email"
-                            required
-                            class="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900 border-none focus:ring-2 focus:ring-primary outline-none"
-                            placeholder="ejemplo@trackverse.app"
-                        >
-                    </div>
-                    
-                    <div>
-                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Contraseña</label>
-                        <input 
-                            type="password" 
-                            [(ngModel)]="password" 
-                            name="password"
-                            required
-                            minlength="6"
-                            class="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900 border-none focus:ring-2 focus:ring-primary outline-none"
-                            placeholder="••••••••"
-                        >
-                    </div>
-                </ng-container>
+            <button
+              type="submit"
+              [disabled]="loading()"
+              class="w-full py-2.5 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-medium transition-colors flex justify-center items-center gap-2 mt-1 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-accent/60 focus:ring-offset-2 focus:ring-offset-surface"
+            >
+              <svg *ngIf="loading()" class="animate-spin h-4 w-4 text-white" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/>
+                <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v3a5 5 0 0 0-5 5H4z"/>
+              </svg>
+              <span>
+                <ng-container *ngIf="!isRegistering()">Entrar</ng-container>
+                <ng-container *ngIf="isRegistering() && registerStep() === 'details'">Crear cuenta</ng-container>
+                <ng-container *ngIf="isRegistering() && registerStep() === 'verify'">Verificar y entrar</ng-container>
+              </span>
+            </button>
 
-                <!-- Step 2: Verify Registration OTP -->
-                <ng-container *ngIf="isRegistering() && registerStep() === 'verify'">
-                    <div>
-                        <label class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Código de Verificación</label>
-                        <p class="text-xs text-slate-500 mb-4">Introduce el código de 6 dígitos enviado a {{email}}.</p>
-                        <input 
-                            type="text" 
-                            [(ngModel)]="registerOtpCode" 
-                            name="registerOtpCode"
-                            required
-                            maxlength="6"
-                            pattern="[0-9]*"
-                            class="w-full px-4 py-3 text-center text-2xl tracking-[0.5em] font-bold rounded-xl bg-slate-50 dark:bg-slate-900 border-none focus:ring-2 focus:ring-primary outline-none"
-                            placeholder="------"
-                        >
-                    </div>
-                </ng-container>
+            <div class="pt-1 text-center" *ngIf="!isRegistering() || registerStep() === 'details'">
+              <button type="button" (click)="toggleRegistering()" class="text-xs font-medium text-muted hover:text-ink transition-colors">
+                {{ isRegistering() ? '¿Ya tienes cuenta? Inicia sesión' : '¿Primera vez? Crea tu cuenta' }}
+              </button>
+            </div>
+          </form>
 
-                <div *ngIf="errorMessage()" class="text-red-500 text-sm text-center bg-red-50 dark:bg-red-900/20 p-3 rounded-xl border border-red-100 dark:border-red-900/30">
-                    {{ errorMessage() }}
-                </div>
+          <!-- OTP FORM (Passwordless login) -->
+          <form *ngIf="loginMode() === 'otp'" (submit)="onOtpSubmit()" class="flex flex-col gap-4">
 
-                <div *ngIf="successMessage()" class="text-green-600 dark:text-green-400 text-sm text-center bg-green-50 dark:bg-green-900/20 p-3 rounded-xl border border-green-100 dark:border-green-900/30">
-                    {{ successMessage() }}
-                </div>
+            <!-- Email Step -->
+            <div *ngIf="otpStep() === 'email'">
+              <label for="otp-email" class="text-[11px] font-medium text-muted uppercase tracking-wider mb-1.5 block">Correo electrónico</label>
+              <input
+                id="otp-email"
+                type="email"
+                [(ngModel)]="email"
+                name="email"
+                autocomplete="email"
+                required
+                class="w-full px-3.5 py-2.5 rounded-xl bg-canvas/80 border border-hairline text-sm text-ink placeholder:text-muted/50 focus:border-accent focus:ring-1 focus:ring-accent/40 outline-none transition-colors"
+                placeholder="ejemplo@trackverse.app"
+              >
+            </div>
 
-                <button 
-                    type="submit" 
-                    [disabled]="loading()"
-                    class="w-full py-3 rounded-xl bg-primary text-white font-bold hover:bg-primary-dark transition-colors shadow-lg shadow-primary/20 flex justify-center items-center gap-2 mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                    <span *ngIf="loading()" class="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></span>
-                    <span>
-                        <ng-container *ngIf="!isRegistering()">Entrar</ng-container>
-                        <ng-container *ngIf="isRegistering() && registerStep() === 'details'">Registrarse</ng-container>
-                        <ng-container *ngIf="isRegistering() && registerStep() === 'verify'">Verificar y Entrar</ng-container>
-                    </span>
+            <!-- Code Step -->
+            <div *ngIf="otpStep() === 'code'">
+              <label for="otp-code" class="text-[11px] font-medium text-muted uppercase tracking-wider mb-1.5 block">Código de 6 dígitos</label>
+              <input
+                id="otp-code"
+                type="text"
+                [(ngModel)]="otpCode"
+                name="otpCode"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                required
+                maxlength="6"
+                pattern="[0-9]*"
+                class="w-full px-4 py-3 text-center font-display text-2xl tracking-[0.45em] tabular-nums font-semibold rounded-xl bg-canvas/80 border border-hairline text-ink placeholder:text-muted/40 focus:border-accent focus:ring-1 focus:ring-accent/40 outline-none transition-colors"
+                placeholder="000000"
+              >
+              <div class="mt-3 text-center">
+                <button type="button" (click)="resetOtpStep()" class="text-xs font-medium text-muted hover:text-ink transition-colors">
+                  Enviar un código nuevo
                 </button>
+              </div>
+            </div>
 
-                <div class="mt-2 text-center" *ngIf="!isRegistering() || registerStep() === 'details'">
-                    <button type="button" (click)="toggleRegistering()" class="text-sm font-medium text-slate-500 hover:text-primary transition-colors">
-                        {{ isRegistering() ? '¿Ya tienes cuenta? Inicia Sesión' : '¿No tienes cuenta? Regístrate' }}
-                    </button>
-                </div>
-            </form>
+            <div *ngIf="errorMessage()" role="alert" class="flex items-start gap-2.5 text-rose-300 text-xs bg-rose-500/10 p-3 rounded-xl border border-rose-500/20">
+              <svg class="w-4 h-4 shrink-0 mt-0.5 text-rose-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 8v4"/>
+                <path d="M12 16h.01"/>
+              </svg>
+              <span>{{ errorMessage() }}</span>
+            </div>
 
-            <!-- OTP FORM (Passwordless login) -->
-            <form *ngIf="loginMode() === 'otp'" (submit)="onOtpSubmit()" class="flex flex-col gap-4">
-                
-                <!-- Email Step -->
-                <div *ngIf="otpStep() === 'email'">
-                    <label class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Email</label>
-                    <input 
-                        type="email" 
-                        [(ngModel)]="email" 
-                        name="email"
-                        required
-                        class="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-900 border-none focus:ring-2 focus:ring-primary outline-none"
-                        placeholder="ejemplo@trackverse.app"
-                    >
-                    <p class="text-xs text-slate-500 mt-3 text-center">Te enviaremos un código de 6 dígitos al correo. No necesitas contraseña.</p>
-                </div>
+            <div *ngIf="successMessage()" role="status" class="flex items-start gap-2.5 text-emerald-300 text-xs bg-emerald-500/10 p-3 rounded-xl border border-emerald-500/20">
+              <svg class="w-4 h-4 shrink-0 mt-0.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="m9 12 2 2 4-4"/>
+              </svg>
+              <span>{{ successMessage() }}</span>
+            </div>
 
-                <!-- Code Step -->
-                <div *ngIf="otpStep() === 'code'">
-                   <label class="text-xs font-bold text-slate-500 uppercase tracking-wider mb-1 block">Código de 6 dígitos</label>
-                    <input 
-                        type="text" 
-                        [(ngModel)]="otpCode" 
-                        name="otpCode"
-                        required
-                        maxlength="6"
-                        pattern="[0-9]*"
-                        class="w-full px-4 py-3 text-center text-2xl tracking-[0.5em] font-bold rounded-xl bg-slate-50 dark:bg-slate-900 border-none focus:ring-2 focus:ring-primary outline-none"
-                        placeholder="------"
-                    >
-                    <div class="mt-3 text-center">
-                        <button type="button" (click)="resetOtpStep()" class="text-xs font-medium text-slate-500 hover:text-primary transition-colors">
-                            Volver a enviar código
-                        </button>
-                    </div>
-                </div>
+            <button
+              type="submit"
+              [disabled]="loading()"
+              class="w-full py-2.5 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-medium transition-colors flex justify-center items-center gap-2 mt-1 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-accent/60 focus:ring-offset-2 focus:ring-offset-surface"
+            >
+              <svg *ngIf="loading()" class="animate-spin h-4 w-4 text-white" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/>
+                <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v3a5 5 0 0 0-5 5H4z"/>
+              </svg>
+              <span>{{ otpStep() === 'email' ? 'Enviar código' : 'Verificar' }}</span>
+            </button>
+          </form>
 
-                <div *ngIf="errorMessage()" class="text-red-500 text-sm text-center bg-red-50 dark:bg-red-900/20 p-3 rounded-xl border border-red-100 dark:border-red-900/30">
-                    {{ errorMessage() }}
-                </div>
+          <!-- Divider -->
+          <div class="relative flex items-center my-5">
+            <div class="flex-grow border-t border-hairline"></div>
+            <span class="flex-shrink-0 mx-3 text-[11px] text-muted/80 uppercase tracking-wider">o</span>
+            <div class="flex-grow border-t border-hairline"></div>
+          </div>
 
-                <div *ngIf="successMessage()" class="text-green-600 dark:text-green-400 text-sm text-center bg-green-50 dark:bg-green-900/20 p-3 rounded-xl border border-green-100 dark:border-green-900/30">
-                    {{ successMessage() }}
-                </div>
-
-                <button 
-                    type="submit" 
-                    [disabled]="loading()"
-                    class="w-full py-3 rounded-xl bg-primary text-white font-bold hover:bg-primary-dark transition-colors shadow-lg shadow-primary/20 flex justify-center items-center gap-2 mt-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                    <span *ngIf="loading()" class="animate-spin h-5 w-5 border-2 border-white border-t-transparent rounded-full"></span>
-                    <span>{{ otpStep() === 'email' ? 'Enviar Código' : 'Verificar' }}</span>
-                </button>
-            </form>
-
+          <!-- Google Button -->
+          <button
+            type="button"
+            (click)="handleGoogleLogin()"
+            [disabled]="loading()"
+            class="w-full py-2.5 px-4 rounded-xl bg-elevated/80 hover:bg-elevated border border-hairline hover:border-white/15 transition-colors text-sm font-medium text-ink flex items-center justify-center gap-2.5 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-1 focus:ring-accent"
+          >
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
+              <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
+              <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
+              <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
+            </svg>
+            <span>Continuar con Google</span>
+          </button>
         </div>
 
-        <div class="relative flex items-center py-2">
-            <div class="flex-grow border-t border-slate-200 dark:border-slate-700"></div>
-            <span class="flex-shrink-0 mx-4 text-slate-400 text-xs font-medium">O continúa con</span>
-            <div class="flex-grow border-t border-slate-200 dark:border-slate-700"></div>
-        </div>
-        
-        <button (click)="handleGoogleLogin()" [disabled]="loading()" class="w-full py-3.5 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors font-medium flex items-center justify-center gap-3 bg-white dark:bg-transparent disabled:opacity-50 disabled:cursor-not-allowed">
-           <svg class="w-5 h-5" viewBox="0 0 24 24">
-            <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-            <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-            <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
-            <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-          </svg>
-          <span>Google</span>
-        </button>
+        <p class="mt-6 text-[11px] text-muted/75">
+          Al continuar aceptas los Términos de Servicio de Trackverse.
+        </p>
       </div>
-
-      <p class="mt-8 text-xs text-slate-400 font-medium">
-        Al continuar aceptas nuestros Términos de Servicio.
-      </p>
-
     </div>
   `
 })

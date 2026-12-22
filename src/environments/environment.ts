@@ -1,7 +1,7 @@
 export const environment = {
     production: true,
     supabase: {
-        url: 'https://iqfhaymgvhlnwvkfyjjj.supabase.co',
-        key: 'sb_publishable_5nzRVGO6FDHLvXMdc2OCgA_lA03cXPg'
+        url: 'https://bnllyhqvtpwmlisigauc.supabase.co',
+        key: 'sb_publishable_wzXiZeXSctqc8ZB6KJMrBw_F5C7Syu7'
     }
 };

@@ -9,17 +9,21 @@ import { environment } from '../../environments/environment';
 })
 /**
  * Servicio central para la comunicación con Supabase.
- * 
- * Gestiona la autenticación, las consultas a la base de datos y el almacenamiento de archivos.
+ *
+ * Gestiona la autenticación, las consultas a la base de datos (schema `trackverse`)
+ * y el almacenamiento de archivos.
  */
 export class SupabaseService {
-    private supabase: SupabaseClient<Database>;
+    private supabase: SupabaseClient<Database, 'trackverse'>;
 
     constructor() {
-        this.supabase = createClient<Database>(
+        this.supabase = createClient<Database, 'trackverse'>(
             environment.supabase.url,
             environment.supabase.key,
             {
+                db: {
+                    schema: 'trackverse'
+                },
                 auth: {
                     persistSession: true,
                     autoRefreshToken: true,
@@ -44,24 +48,20 @@ export class SupabaseService {
         });
     }
 
-    get client(): SupabaseClient<Database> {
+    get client(): SupabaseClient<Database, 'trackverse'> {
         return this.supabase;
     }
 
-    // Helper to get formatted media items for a user
-    // This helps with the polymorphic join complexity
     /**
      * Obtiene los ítems multimedia formateados para un usuario.
-     * 
-     * Realiza uniones (joins) con las tablas de catálogos (juegos, series, libros)
+     *
+     * Realiza uniones (joins) con las tablas de catálogos (juegos, series/anime, libros/manga, películas)
      * para recuperar la información completa.
-     * 
+     *
      * @param userId El ID del usuario.
      * @returns Promesa con los datos crudos de `user_media_items` y sus relaciones.
      */
     async getUserMediaItems(userId: string) {
-        // We fetch the item and join related tables. 
-        // Supabase allows joining on FKs.
         return this.supabase
             .from('user_media_items')
             .select(`
@@ -86,26 +86,40 @@ export class SupabaseService {
     }
 
     /**
-     * Verifica si el usuario tiene un perfil asociado, y si no existe lo crea.
+     * Verifica si el usuario tiene un perfil asociado en `trackverse.profiles`,
+     * y si no existe lo crea.
      */
     async checkAndCreateProfile(user: User) {
         if (!user) return;
 
         try {
-            // Verificar si el perfil existe
-            const { data, error } = await this.supabase
+            const { data } = await this.supabase
                 .from('profiles')
                 .select('id')
                 .eq('id', user.id)
-                .single();
+                .maybeSingle();
 
-            // Si no existe, creamos uno básico
             if (!data) {
-                const username = user.email ? user.email.split('@')[0] : `user_${Math.floor(Math.random() * 10000)}`;
-                await (this.supabase.from('profiles') as any).insert({
-                    id: user.id,
-                    username: username
-                });
+                const baseUsername = user.email
+                    ? user.email.split('@')[0]
+                    : `user_${Math.floor(Math.random() * 10000)}`;
+
+                const { error: insertError } = await this.supabase
+                    .from('profiles')
+                    .insert({
+                        id: user.id,
+                        username: baseUsername
+                    });
+
+                // Fallback si ya existe un usuario con ese prefijo de email
+                if (insertError?.code === '23505') {
+                    await this.supabase
+                        .from('profiles')
+                        .insert({
+                            id: user.id,
+                            username: `${baseUsername}_${user.id.slice(0, 6)}`
+                        });
+                }
             }
         } catch (e) {
             console.error('Error checking/creating profile:', e);
@@ -137,14 +151,15 @@ export class SupabaseService {
     get currentUser() {
         return this.supabase.auth.getUser();
     }
+
+    /**
+     * Sube un avatar al bucket de almacenamiento 'avatars'.
+     *
+     * @param file El archivo de imagen a subir.
+     * @returns La URL pública de la imagen subida.
+     * @throws Error si no hay usuario logueado o si falla la subida.
+     */
     async uploadAvatar(file: File) {
-        /**
-         * Sube un avatar al bucket de almacenamiento 'avatars'.
-         * 
-         * @param file El archivo de imagen a subir.
-         * @returns La URL pública de la imagen subida.
-         * @throws Error si no hay usuario logueado o si falla la subida.
-         */
         const { data: { user } } = await this.supabase.auth.getUser();
         if (!user) throw new Error('No user logged in');
 
@@ -165,16 +180,16 @@ export class SupabaseService {
     }
 
     /**
-     * Actualiza el perfil del usuario actual.
-     * 
+     * Actualiza el perfil del usuario actual en `trackverse.profiles`.
+     *
      * @param profile Objeto con los datos del perfil a actualizar.
      */
-    async updateProfile(profile: Database['public']['Tables']['profiles']['Update']) {
+    async updateProfile(profile: Database['trackverse']['Tables']['profiles']['Update']) {
         const { data: { user } } = await this.supabase.auth.getUser();
         if (!user) throw new Error('No user logged in');
 
-        const { error } = await (this.supabase
-            .from('profiles') as any)
+        const { error } = await this.supabase
+            .from('profiles')
             .update(profile)
             .eq('id', user.id);
 
