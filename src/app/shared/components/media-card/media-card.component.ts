@@ -9,52 +9,68 @@ import { UniversalMediaItem } from '../../../models/media';
   template: `
     <article class="group relative flex flex-col w-full cursor-pointer select-none">
       <!-- Poster Container (2:3) -->
-      <div class="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-elevated border border-hairline transition-all duration-300 group-hover:border-white/20 group-hover:shadow-card">
+      <div
+        class="relative aspect-[2/3] w-full rounded-xl overflow-hidden bg-elevated border border-white/[0.08] ring-1 ring-inset ring-white/[0.04] transition-all duration-300 ease-out motion-safe:group-hover:-translate-y-1"
+        [ngClass]="cardGlowClass"
+      >
         <img
           [src]="displayCover"
           [alt]="item.title"
           loading="lazy"
           decoding="async"
           (error)="onImageError()"
-          class="w-full h-full object-cover transition-transform duration-500 ease-out group-hover:scale-[1.035]"
+          class="w-full h-full object-cover transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.05]"
         >
 
-        <!-- Subtle top vignette for legibility of minimal badges -->
-        <div class="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/60 via-black/20 to-transparent"></div>
+        <!-- Subtle top vignette for crisp badge legibility -->
+        <div class="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/[0.65] via-black/20 to-transparent"></div>
 
-        <!-- Type Label (Top Left) -->
-        <span class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] font-medium tracking-wide text-ink/95 bg-black/55 backdrop-blur-md border border-white/10">
+        <!-- Subtle inner sheen on hover -->
+        <div class="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-gradient-to-tr from-transparent via-white/[0.03] to-white/[0.07]"></div>
+
+        <!-- Type Label with identity dot (Top Left) -->
+        <span class="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold tracking-wide text-ink bg-[#0B0D12]/70 backdrop-blur-md border border-white/[0.12] shadow-sm">
+          <span
+            class="w-1.5 h-1.5 rounded-full shrink-0"
+            [style.backgroundColor]="typeAccentColor"
+            [style.boxShadow]="'0 0 8px ' + typeAccentColor"
+          ></span>
           {{ typeLabel }}
         </span>
 
         <!-- Status Label (Top Right, only when tracked) -->
         <span
           *ngIf="item.tracking?.status"
-          class="absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-medium tracking-wide text-ink/95 bg-black/60 backdrop-blur-md border border-white/10"
+          class="absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-medium tracking-wide text-ink/95 bg-[#0B0D12]/70 backdrop-blur-md border border-white/[0.12] shadow-sm"
         >
-          <span class="w-1.5 h-1.5 rounded-full" [ngClass]="statusDotClass"></span>
+          <span class="w-1.5 h-1.5 rounded-full shrink-0" [ngClass]="statusDotClass"></span>
           {{ statusLabel }}
         </span>
 
-        <!-- Minimal Hover Overlay (rating + quick meta) -->
-        <div class="pointer-events-none absolute inset-x-0 bottom-0 p-3 pt-10 bg-gradient-to-t from-black/90 via-black/55 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end justify-between gap-2">
+        <!-- Hover Overlay (rating + quick meta) -->
+        <div class="pointer-events-none absolute inset-x-0 bottom-0 p-3 pt-12 bg-gradient-to-t from-black/[0.92] via-black/60 to-transparent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-95 transition-opacity duration-300 flex items-end justify-between gap-2">
           <span *ngIf="displayRating !== null" class="inline-flex items-center gap-1 text-xs font-display font-semibold text-gold tabular-nums">
             <svg class="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
               <path d="M12 2.75l2.85 5.77 6.37.93-4.61 4.49 1.09 6.34L12 17.28l-5.7 3 1.09-6.34-4.61-4.49 6.37-.93L12 2.75z"/>
             </svg>
             {{ displayRating | number:'1.1-1' }}
           </span>
-          <span *ngIf="displayRating === null" class="text-[11px] font-medium text-ink/80">Ver ficha</span>
+          <span *ngIf="displayRating === null" class="inline-flex items-center gap-1 text-[11px] font-medium text-ink/90">
+            Ver ficha
+            <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m9 18 6-6-6-6"/>
+            </svg>
+          </span>
 
           <span *ngIf="item.tracking" class="text-[11px] font-medium text-ink/90 tabular-nums">
             {{ progressText }}
           </span>
         </div>
 
-        <!-- Ultra-thin Progress Bar (bottom edge of poster) -->
+        <!-- Type-colored Progress Bar (bottom edge of poster) -->
         <div
           *ngIf="item.tracking"
-          class="absolute inset-x-0 bottom-0 h-[3px] bg-white/15"
+          class="absolute inset-x-0 bottom-0 h-[3.5px] bg-black/[0.55] backdrop-blur-sm"
           role="progressbar"
           [attr.aria-valuenow]="completedPercentage"
           aria-valuemin="0"
@@ -62,20 +78,21 @@ import { UniversalMediaItem } from '../../../models/media';
         >
           <div
             class="h-full transition-all duration-500 ease-out"
-            [ngClass]="item.tracking.status === 'completed' ? 'bg-emerald-400' : 'bg-accent'"
             [style.width.%]="completedPercentage"
+            [style.backgroundColor]="typeAccentColor"
+            [style.boxShadow]="completedPercentage > 0 ? '0 0 10px ' + typeAccentColor : 'none'"
           ></div>
         </div>
       </div>
 
       <!-- Clean Editorial Metadata -->
       <div class="pt-2.5 px-0.5 min-w-0">
-        <h3 class="text-[13px] font-medium text-ink truncate leading-snug group-hover:text-white transition-colors">
+        <h3 class="text-[13px] font-semibold text-ink/95 truncate leading-snug group-hover:text-white transition-colors">
           {{ item.title }}
         </h3>
         <div class="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-muted">
           <span class="truncate">{{ subtitleText }}</span>
-          <span *ngIf="item.tracking && hasProgressValue" class="shrink-0 tabular-nums text-muted/90">
+          <span *ngIf="item.tracking && hasProgressValue" class="shrink-0 tabular-nums font-medium" [style.color]="typeAccentColor">
             {{ compactProgressText }}
           </span>
         </div>
@@ -169,6 +186,30 @@ export class MediaCardComponent {
     }
   }
 
+  get typeAccentColor(): string {
+    switch (this._item?.type) {
+      case 'game': return '#818CF8';
+      case 'show': return '#38BDF8';
+      case 'movie': return '#F59E0B';
+      case 'anime': return '#F472B6';
+      case 'book': return '#34D399';
+      case 'manga': return '#FB923C';
+      default: return '#818CF8';
+    }
+  }
+
+  get cardGlowClass(): string {
+    switch (this._item?.type) {
+      case 'game': return 'card-glow-game';
+      case 'show': return 'card-glow-show';
+      case 'movie': return 'card-glow-movie';
+      case 'anime': return 'card-glow-anime';
+      case 'book': return 'card-glow-book';
+      case 'manga': return 'card-glow-manga';
+      default: return 'card-glow-game';
+    }
+  }
+
   get statusLabel(): string {
     switch (this._item?.tracking?.status) {
       case 'watching': return 'Viendo';
@@ -181,8 +222,8 @@ export class MediaCardComponent {
 
   get statusDotClass(): string {
     switch (this._item?.tracking?.status) {
-      case 'watching': return 'bg-accent';
-      case 'pending': return 'bg-muted';
+      case 'watching': return 'bg-sky-400';
+      case 'pending': return 'bg-amber-400';
       case 'completed': return 'bg-emerald-400';
       case 'dropped': return 'bg-rose-400';
       default: return 'bg-muted';

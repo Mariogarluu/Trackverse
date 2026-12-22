@@ -11,18 +11,18 @@ import { SupabaseService } from './core/supabase.service';
   template: `
     <app-toast-container></app-toast-container>
 
-    <div *ngIf="isInitialized()" class="min-h-screen bg-canvas text-ink font-sans">
+    <div *ngIf="isInitialized()" class="min-h-screen text-ink font-sans">
 
       <!-- Desktop Sidebar -->
       <aside
         *ngIf="user()"
-        class="hidden sm:flex fixed top-0 left-0 h-full w-60 bg-[#0E1017]/95 backdrop-blur-xl border-r border-hairline flex-col py-6 px-4 z-40"
+        class="hidden sm:flex fixed top-0 left-0 h-full w-60 bg-[#0B0D12]/[0.65] backdrop-blur-xl border-r border-white/[0.08] shadow-[inset_-1px_0_0_rgba(255,255,255,0.03),8px_0_40px_-20px_rgba(0,0,0,0.65)] flex-col py-6 px-4 z-40"
       >
         <!-- Brand -->
-        <a routerLink="/home" class="flex items-center gap-3 px-3 mb-9 group focus:outline-none">
-          <div class="w-8 h-8 rounded-lg bg-elevated border border-hairline flex items-center justify-center shrink-0 transition-colors group-hover:border-white/15">
+        <a routerLink="/home" class="flex items-center gap-3 px-3 mb-9 group focus:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-xl">
+          <div class="w-8 h-8 rounded-lg bg-elevated/90 border border-white/[0.1] flex items-center justify-center shrink-0 transition-all duration-200 group-hover:border-accent/40 group-hover:shadow-[0_0_16px_-4px_rgba(99,102,241,0.55)]">
             <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-              <path d="M5 17L9.5 7L14 14.5L19 6.5" stroke="#6366F1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M5 17L9.5 7L14 14.5L19 6.5" stroke="#818CF8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
               <circle cx="19" cy="6.5" r="2.2" fill="#E5A93C"/>
               <circle cx="5" cy="17" r="1.5" fill="#F5F7FA"/>
             </svg>
@@ -137,7 +137,7 @@ import { SupabaseService } from './core/supabase.service';
       <nav
         *ngIf="user()"
         aria-label="Navegación móvil"
-        class="fixed bottom-0 inset-x-0 z-50 sm:hidden bg-[#0E1017]/90 backdrop-blur-xl border-t border-hairline px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around"
+        class="fixed bottom-0 inset-x-0 z-50 sm:hidden bg-[#0B0D12]/[0.72] backdrop-blur-xl border-t border-white/[0.09] shadow-[0_-8px_32px_-12px_rgba(0,0,0,0.8)] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around"
       >
         <a routerLink="/home" routerLinkActive="mobile-active" class="mobile-link relative flex flex-col items-center gap-1 px-3 py-1 text-muted transition-colors">
           <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -187,28 +187,34 @@ import { SupabaseService } from './core/supabase.service';
   styles: [`
     .nav-link.nav-active {
       color: #F5F7FA;
-      background-color: rgba(255, 255, 255, 0.05);
+      background: linear-gradient(90deg, rgba(99, 102, 241, 0.16) 0%, rgba(99, 102, 241, 0.04) 75%, transparent 100%);
+      box-shadow: inset 0 0 0 1px rgba(129, 140, 248, 0.18);
     }
     .nav-link.nav-active svg {
-      color: #6366F1;
+      color: #818CF8;
+      filter: drop-shadow(0 0 8px rgba(99, 102, 241, 0.45));
     }
     .nav-link.nav-active .nav-indicator {
       opacity: 1;
+      background: linear-gradient(180deg, #818CF8, #6366F1);
+      box-shadow: 0 0 12px rgba(99, 102, 241, 0.8);
     }
     .mobile-link.mobile-active {
       color: #F5F7FA;
     }
     .mobile-link.mobile-active svg {
-      color: #6366F1;
+      color: #818CF8;
+      filter: drop-shadow(0 0 8px rgba(99, 102, 241, 0.45));
     }
     .mobile-link.mobile-active::after {
       content: '';
       position: absolute;
       top: 0;
-      width: 16px;
+      width: 24px;
       height: 2px;
       border-radius: 9999px;
-      background-color: #6366F1;
+      background: linear-gradient(90deg, transparent, #818CF8, #6366F1, transparent);
+      box-shadow: 0 0 10px rgba(99, 102, 241, 0.9);
     }
   `]
 })
