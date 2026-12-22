@@ -20,6 +20,7 @@ export type TrackverseRelationType =
     | 'adaptation'
     | 'remake'
     | 'same_franchise'
+export type TrackverseListVisibility = 'public' | 'friends' | 'private'
 export type TrackverseNotificationType =
     | 'new_episode'
     | 'new_season'
@@ -37,12 +38,92 @@ export type TrackNewItemResponse = {
 
 type TrackverseSchema = {
     Tables: {
+        custom_lists: {
+            Row: {
+                id: string
+                user_id: string
+                title: string
+                description: string | null
+                visibility: TrackverseListVisibility
+                created_at: string
+                updated_at: string
+            }
+            Insert: {
+                id?: string
+                user_id: string
+                title: string
+                description?: string | null
+                visibility?: TrackverseListVisibility
+                created_at?: string
+                updated_at?: string
+            }
+            Update: {
+                id?: string
+                user_id?: string
+                title?: string
+                description?: string | null
+                visibility?: TrackverseListVisibility
+                created_at?: string
+                updated_at?: string
+            }
+            Relationships: [
+                {
+                    foreignKeyName: 'custom_lists_user_id_fkey'
+                    columns: ['user_id']
+                    isOneToOne: false
+                    referencedRelation: 'profiles'
+                    referencedColumns: ['id']
+                }
+            ]
+        }
+        custom_list_items: {
+            Row: {
+                id: string
+                list_id: string
+                media_type: TrackverseMediaType
+                external_id: string
+                title: string
+                cover_url: string | null
+                position: number
+                added_at: string
+            }
+            Insert: {
+                id?: string
+                list_id: string
+                media_type: TrackverseMediaType
+                external_id: string
+                title: string
+                cover_url?: string | null
+                position?: number
+                added_at?: string
+            }
+            Update: {
+                id?: string
+                list_id?: string
+                media_type?: TrackverseMediaType
+                external_id?: string
+                title?: string
+                cover_url?: string | null
+                position?: number
+                added_at?: string
+            }
+            Relationships: [
+                {
+                    foreignKeyName: 'custom_list_items_list_id_fkey'
+                    columns: ['list_id']
+                    isOneToOne: false
+                    referencedRelation: 'custom_lists'
+                    referencedColumns: ['id']
+                }
+            ]
+        }
         profiles: {
             Row: {
                 id: string
                 username: string
                 avatar_url: string | null
                 bio: string | null
+                is_private: boolean
                 onboarding_completed: boolean
                 updated_at: string
             }
@@ -51,6 +132,7 @@ type TrackverseSchema = {
                 username: string
                 avatar_url?: string | null
                 bio?: string | null
+                is_private?: boolean
                 onboarding_completed?: boolean
                 updated_at?: string
             }
@@ -59,6 +141,7 @@ type TrackverseSchema = {
                 username?: string
                 avatar_url?: string | null
                 bio?: string | null
+                is_private?: boolean
                 onboarding_completed?: boolean
                 updated_at?: string
             }

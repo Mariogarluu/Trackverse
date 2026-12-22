@@ -2,8 +2,10 @@ import { Component, Input, Output, EventEmitter, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
+   CustomList,
    DlcStatus,
    DlcType,
+   ListVisibility,
    MediaChapter,
    MediaDlc,
    MediaRelation,
@@ -13,6 +15,7 @@ import {
    UniversalMediaItem
 } from '../../../models/media';
 import { MediaService } from '../../../core/media.service';
+import { ListsService } from '../../../core/lists.service';
 import { ToastService } from '../../../core/toast.service';
 import { SupabaseService } from '../../../core/supabase.service';
 import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
@@ -504,12 +507,12 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
         </div>
 
         <!-- Sticky Footer Action Bar -->
-        <div class="px-5 sm:px-8 py-4 border-t border-white/10 bg-[#12151C] shrink-0 flex items-center gap-3">
+        <div class="relative px-5 sm:px-8 py-4 border-t border-white/10 bg-[#12151C] shrink-0 flex items-center gap-2.5 sm:gap-3">
           <button
             type="button"
             (click)="toggleTrack()"
             [disabled]="isSubmitting"
-            class="flex-1 py-3 px-6 rounded-xl text-sm font-semibold transition-all active:scale-[0.99] flex justify-center items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
+            class="flex-1 py-3 px-4 sm:px-6 rounded-xl text-sm font-semibold transition-all active:scale-[0.99] flex justify-center items-center gap-2 disabled:opacity-60 disabled:cursor-not-allowed"
             [ngClass]="item.tracking
               ? 'bg-white/10 hover:bg-red-500/20 text-slate-200 hover:text-red-300 border border-white/10 hover:border-red-500/30'
               : 'bg-primary hover:bg-primary-dark text-white shadow-lg shadow-primary/25'">
@@ -517,10 +520,136 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
             <span>{{ isSubmitting ? 'Guardando...' : (item.tracking ? 'Dejar de seguir' : 'Añadir a Biblioteca') }}</span>
           </button>
 
+          <!-- Add to Custom List Button + Editorial Popover -->
+          <ng-container *ngIf="hasSession">
+            <div
+              *ngIf="showListPanel"
+              (click)="showListPanel = false"
+              class="fixed inset-0 z-30"
+              aria-hidden="true"></div>
+
+            <div class="relative z-40 shrink-0">
+              <button
+                type="button"
+                (click)="toggleListPanel()"
+                [attr.aria-expanded]="showListPanel"
+                aria-haspopup="dialog"
+                aria-label="Añadir a lista"
+                class="py-3 px-3.5 sm:px-4 rounded-xl border text-sm font-medium transition-colors flex items-center gap-2"
+                [ngClass]="showListPanel || itemListIds.size > 0
+                  ? 'border-accent/45 bg-accent/15 text-ink hover:bg-accent/25'
+                  : 'border-white/10 bg-white/5 hover:bg-white/10 text-slate-200'">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-accent shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M11 12H3"/>
+                  <path d="M16 6H3"/>
+                  <path d="M16 18H3"/>
+                  <path d="M18 9v6"/>
+                  <path d="M21 12h-6"/>
+                </svg>
+                <span class="hidden sm:inline">Añadir a lista</span>
+                <span class="sm:hidden">Listas</span>
+                <span
+                  *ngIf="itemListIds.size > 0"
+                  class="px-1.5 py-0.5 rounded-md bg-accent/25 text-[10px] font-semibold text-indigo-200 tabular-nums">
+                  {{ itemListIds.size }}
+                </span>
+              </button>
+
+              <!-- Editorial Popover -->
+              <div
+                *ngIf="showListPanel"
+                role="dialog"
+                aria-label="Añadir obra a una lista"
+                (click)="$event.stopPropagation()"
+                (keydown.escape)="showListPanel = false"
+                class="fixed sm:absolute bottom-20 left-3 right-3 sm:left-auto sm:right-0 sm:bottom-full sm:mb-2.5 sm:w-[340px] w-auto rounded-2xl bg-[#151923] border border-white/15 shadow-editorial overflow-hidden animate-scale-up z-50">
+                <div class="px-4 py-3 border-b border-white/10 flex items-center justify-between gap-2 bg-[#12151C]/90">
+                  <div class="min-w-0">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-200">Guardar en lista</h3>
+                    <p class="text-[11px] text-slate-400 truncate">{{ item.title }}</p>
+                  </div>
+                  <button
+                    type="button"
+                    (click)="showListPanel = false"
+                    aria-label="Cerrar panel de listas"
+                    class="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M18 6 6 18"/>
+                      <path d="m6 6 12 12"/>
+                    </svg>
+                  </button>
+                </div>
+
+                <!-- Loading state -->
+                <div *ngIf="loadingLists" class="px-4 py-6 flex items-center justify-center gap-2.5 text-xs text-slate-400">
+                  <span class="animate-spin h-4 w-4 border-2 border-accent border-t-transparent rounded-full"></span>
+                  <span>Cargando tus listas...</span>
+                </div>
+
+                <!-- Lists Checkboxes -->
+                <div *ngIf="!loadingLists" class="max-h-56 overflow-y-auto custom-scrollbar divide-y divide-white/[0.06]">
+                  <div *ngIf="userLists.length === 0" class="px-4 py-5 text-center">
+                    <p class="text-xs text-slate-300 font-medium">Aún no tienes listas</p>
+                    <p class="text-[11px] text-slate-500 mt-1">Crea una abajo para guardar esta obra.</p>
+                  </div>
+
+                  <button
+                    *ngFor="let list of userLists"
+                    type="button"
+                    (click)="toggleItemInList(list)"
+                    [disabled]="togglingListIds.has(list.id)"
+                    class="w-full px-4 py-2.5 text-left flex items-center gap-3 hover:bg-white/[0.04] transition-colors disabled:opacity-60">
+                    <span
+                      class="w-4 h-4 rounded border flex items-center justify-center shrink-0 transition-colors"
+                      [ngClass]="itemListIds.has(list.id)
+                        ? 'bg-accent border-accent text-white'
+                        : 'bg-[#0B0D12] border-white/20 text-transparent'">
+                      <svg *ngIf="!togglingListIds.has(list.id)" class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 13l4 4L19 7"/>
+                      </svg>
+                      <span *ngIf="togglingListIds.has(list.id)" class="animate-spin h-2.5 w-2.5 border-2 border-current border-t-transparent rounded-full"></span>
+                    </span>
+
+                    <div class="flex-1 min-w-0">
+                      <p class="text-xs font-medium text-slate-100 truncate">{{ list.title }}</p>
+                      <p class="text-[10px] text-slate-400 flex items-center gap-1.5 mt-0.5">
+                        <span>{{ getListVisibilityLabel(list.visibility) }}</span>
+                        <span>·</span>
+                        <span class="tabular-nums">{{ list.items?.length || 0 }} {{ (list.items?.length || 0) === 1 ? 'obra' : 'obras' }}</span>
+                      </p>
+                    </div>
+                  </button>
+                </div>
+
+                <!-- Quick Create List Form -->
+                <form
+                  (ngSubmit)="quickCreateAndAdd()"
+                  class="p-3 border-t border-white/10 bg-[#12151C] flex items-center gap-2">
+                  <input
+                    type="text"
+                    [(ngModel)]="newListTitle"
+                    name="newListTitle"
+                    [disabled]="creatingQuickList"
+                    maxlength="80"
+                    placeholder="Nueva lista..."
+                    aria-label="Nombre de la nueva lista"
+                    class="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-[#0B0D12] border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-accent/60 transition-colors">
+                  <button
+                    type="submit"
+                    [disabled]="!newListTitle.trim() || creatingQuickList"
+                    class="h-8 px-2.5 rounded-lg bg-accent hover:bg-accent-hover text-white text-xs font-semibold transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1 shrink-0 whitespace-nowrap">
+                    <span *ngIf="creatingQuickList" class="animate-spin h-3 w-3 border-2 border-white border-t-transparent rounded-full"></span>
+                    <span>+ Crear lista</span>
+                  </button>
+                </form>
+              </div>
+            </div>
+          </ng-container>
+
           <button
             type="button"
             (click)="shareItem()"
-            class="py-3 px-4 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm font-medium text-slate-200 transition-colors flex items-center gap-2">
+            class="py-3 px-4 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-sm font-medium text-slate-200 transition-colors flex items-center gap-2 shrink-0">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
             </svg>
@@ -564,8 +693,10 @@ export class MediaDetailModalComponent {
 
    @Output() close = new EventEmitter<void>();
    @Output() statusUpdated = new EventEmitter<void>();
+   @Output() listsUpdated = new EventEmitter<void>();
 
    mediaService = inject(MediaService);
+   listsService = inject(ListsService);
    supabase = inject(SupabaseService);
    toast = inject(ToastService);
 
@@ -581,6 +712,16 @@ export class MediaDetailModalComponent {
    showDeleteConfirm = false;
    backdropFailed = false;
    posterFailed = false;
+
+   hasSession = false;
+   currentUserId: string | null = null;
+   showListPanel = false;
+   loadingLists = false;
+   userLists: CustomList[] = [];
+   itemListIds = new Set<string>();
+   togglingListIds = new Set<string>();
+   newListTitle = '';
+   creatingQuickList = false;
 
    visibleChaptersLimit = 100;
    addingRelationIds = new Set<string>();
@@ -613,6 +754,13 @@ export class MediaDetailModalComponent {
       this.updatingDlcIds.clear();
       this.libraryStatusByExternalId.clear();
       this.libraryStatusByTypeTitle.clear();
+      this.showListPanel = false;
+      this.loadingLists = false;
+      this.userLists = [];
+      this.itemListIds.clear();
+      this.togglingListIds.clear();
+      this.newListTitle = '';
+      this.creatingQuickList = false;
    }
 
    get categoryAccentColor(): string {
@@ -913,10 +1061,19 @@ export class MediaDetailModalComponent {
 
       try {
          const { data: { session } } = await this.supabase.client.auth.getSession();
-         const userId = session?.user?.id;
+         const userId = session?.user?.id ?? null;
+         this.currentUserId = userId;
+         this.hasSession = Boolean(userId);
          if (!userId) return;
 
-         const library = await this.mediaService.getLibrary(userId);
+         const extId = this.itemExternalId;
+         const [library, listIds] = await Promise.all([
+            this.mediaService.getLibrary(userId),
+            extId ? this.listsService.getListIdsForItem(userId, extId) : Promise.resolve(new Set<string>())
+         ]);
+
+         this.itemListIds = listIds;
+
          for (const libItem of library) {
             const status = libItem.tracking?.status;
             if (!status) continue;
@@ -931,6 +1088,146 @@ export class MediaDetailModalComponent {
          }
       } catch (e) {
          console.error('Error al cargar biblioteca para relaciones:', e);
+      }
+   }
+
+   private get itemExternalId(): string {
+      if (!this.item) return '';
+      return String(this.item.external_id || this.item.id);
+   }
+
+   getListVisibilityLabel(visibility: ListVisibility): string {
+      switch (visibility) {
+         case 'public': return 'Pública';
+         case 'friends': return 'Solo amigos';
+         case 'private': return 'Privada';
+      }
+   }
+
+   toggleListPanel() {
+      if (!this.hasSession || !this.currentUserId) return;
+      this.showListPanel = !this.showListPanel;
+      if (this.showListPanel) {
+         void this.loadListsForPanel();
+      }
+   }
+
+   private async loadListsForPanel() {
+      if (!this.currentUserId || !this.item) return;
+
+      this.loadingLists = true;
+      try {
+         const extId = this.itemExternalId;
+         const [lists, activeIds] = await Promise.all([
+            this.listsService.getMyLists(this.currentUserId),
+            this.listsService.getListIdsForItem(this.currentUserId, extId)
+         ]);
+         this.userLists = lists;
+         this.itemListIds = activeIds;
+      } catch (e) {
+         console.error('Error al cargar listas en modal:', e);
+         this.toast.error('No se pudieron cargar tus listas');
+      } finally {
+         this.loadingLists = false;
+      }
+   }
+
+   async toggleItemInList(list: CustomList) {
+      if (!this.item || this.togglingListIds.has(list.id)) return;
+
+      const extId = this.itemExternalId;
+      const wasInList = this.itemListIds.has(list.id);
+
+      this.togglingListIds.add(list.id);
+
+      if (wasInList) {
+         this.itemListIds.delete(list.id);
+         try {
+            const { error } = await this.listsService.removeItemFromList(list.id, extId);
+            if (error) throw error;
+
+            list.items = (list.items ?? []).filter(i => i.external_id !== extId);
+            this.listsUpdated.emit();
+            this.toast.success(`Quitado de "${list.title}"`);
+         } catch (e) {
+            console.error('Error al quitar de la lista:', e);
+            this.itemListIds.add(list.id);
+            this.toast.error('No se pudo quitar de la lista');
+         } finally {
+            this.togglingListIds.delete(list.id);
+         }
+         return;
+      }
+
+      this.itemListIds.add(list.id);
+      try {
+         const { data: added, error } = await this.listsService.addItemToList(list.id, {
+            media_type: this.item.type,
+            external_id: extId,
+            title: this.item.title,
+            cover_url: this.item.cover_url ?? null
+         });
+         if (error) throw error;
+
+         if (added) {
+            const currentItems = list.items ?? [];
+            if (!currentItems.some(i => i.external_id === extId)) {
+               list.items = [...currentItems, added];
+            }
+         }
+         this.listsUpdated.emit();
+         this.toast.success(`Añadido a "${list.title}"`);
+      } catch (e) {
+         console.error('Error al añadir a la lista:', e);
+         this.itemListIds.delete(list.id);
+         this.toast.error('No se pudo añadir a la lista');
+      } finally {
+         this.togglingListIds.delete(list.id);
+      }
+   }
+
+   async quickCreateAndAdd() {
+      const title = this.newListTitle.trim();
+      if (!title || !this.item || !this.currentUserId || this.creatingQuickList) return;
+
+      this.creatingQuickList = true;
+      try {
+         const created = await this.listsService.createList(this.currentUserId, {
+            title,
+            visibility: 'public'
+         });
+         if (!created) {
+            this.toast.error('No se pudo crear la lista');
+            return;
+         }
+
+         const extId = this.itemExternalId;
+         const { data: added, error } = await this.listsService.addItemToList(created.id, {
+            media_type: this.item.type,
+            external_id: extId,
+            title: this.item.title,
+            cover_url: this.item.cover_url ?? null
+         });
+
+         if (error) {
+            this.userLists = [created, ...this.userLists];
+            this.newListTitle = '';
+            this.listsUpdated.emit();
+            this.toast.error('Lista creada, pero no se pudo añadir la obra');
+            return;
+         }
+
+         created.items = added ? [added] : [];
+         this.userLists = [created, ...this.userLists];
+         this.itemListIds.add(created.id);
+         this.newListTitle = '';
+         this.listsUpdated.emit();
+         this.toast.success(`Lista "${created.title}" creada y obra añadida`);
+      } catch (e) {
+         console.error('Error al crear lista rápida:', e);
+         this.toast.error('No se pudo crear la lista');
+      } finally {
+         this.creatingQuickList = false;
       }
    }
 

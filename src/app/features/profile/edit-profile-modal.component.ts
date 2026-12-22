@@ -25,13 +25,18 @@ type Profile = Database['trackverse']['Tables']['profiles']['Row'];
           <!-- Avatar Upload -->
           <div class="flex flex-col items-center mb-8">
             <div class="relative group cursor-pointer" (click)="fileInput.click()">
-              <div class="w-24 h-24 rounded-full overflow-hidden bg-slate-100 dark:bg-slate-700 border-4 border-surface-light dark:border-surface-dark shadow-lg">
-                <img 
-                  [src]="previewUrl() || profile?.avatar_url || 'assets/placeholder-user.jpg'" 
+              <div class="w-24 h-24 rounded-full overflow-hidden bg-elevated border-4 border-surface-dark shadow-lg flex items-center justify-center">
+                <img
+                  *ngIf="previewUrl() || profile?.avatar_url"
+                  [src]="previewUrl() || profile?.avatar_url"
+                  [alt]="profile?.username || 'Avatar'"
                   class="w-full h-full object-cover"
                 >
+                <span *ngIf="!previewUrl() && !profile?.avatar_url" class="font-display text-3xl font-bold text-ink">
+                  {{ (formData.username || profile?.username || 'U').charAt(0).toUpperCase() }}
+                </span>
                 <!-- Overlay -->
-                <div class="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                <div class="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-full">
                   <span class="text-white text-xs font-bold">CAMBIAR</span>
                 </div>
               </div>
@@ -63,6 +68,36 @@ type Profile = Database['trackverse']['Tables']['profiles']['Row'];
                  rows="3"
                  class="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-800 border-none focus:ring-2 focus:ring-primary outline-none text-slate-800 dark:text-slate-100 resize-none"
                ></textarea>
+             </div>
+
+             <!-- Privacy Toggle -->
+             <div class="flex items-start justify-between gap-4 rounded-xl bg-elevated border border-hairline p-4">
+               <div class="min-w-0">
+                 <div class="flex items-center gap-1.5">
+                   <svg class="w-4 h-4 text-muted shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                     <rect width="18" height="11" x="3" y="11" rx="2" ry="2"/>
+                     <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+                   </svg>
+                   <span id="private-profile-label" class="text-sm font-semibold text-ink">Perfil privado</span>
+                 </div>
+                 <p class="text-xs text-muted mt-1 leading-relaxed">
+                   Solo tus amigos aceptados podrán ver tu biblioteca, valoraciones y listas
+                 </p>
+               </div>
+               <button
+                 type="button"
+                 role="switch"
+                 [attr.aria-checked]="formData.is_private"
+                 aria-labelledby="private-profile-label"
+                 (click)="formData.is_private = !formData.is_private"
+                 class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                 [ngClass]="formData.is_private ? 'bg-accent border-accent' : 'bg-canvas border-white/15'"
+               >
+                 <span
+                   class="inline-block h-4 w-4 rounded-full bg-white shadow transition-transform"
+                   [ngClass]="formData.is_private ? 'translate-x-6' : 'translate-x-1'"
+                 ></span>
+               </button>
              </div>
           </div>
 
@@ -100,7 +135,7 @@ export class EditProfileModalComponent {
   supabase = inject(SupabaseService);
   toast = inject(ToastService);
 
-  formData = { username: '', bio: '' };
+  formData = { username: '', bio: '', is_private: false };
   selectedFile: File | null = null;
   previewUrl = signal<string | null>(null);
   saving = signal(false);
@@ -109,7 +144,8 @@ export class EditProfileModalComponent {
     if (this.profile) {
       this.formData = {
         username: this.profile.username || '',
-        bio: this.profile.bio || ''
+        bio: this.profile.bio || '',
+        is_private: Boolean(this.profile.is_private)
       };
     }
   }
@@ -141,6 +177,7 @@ export class EditProfileModalComponent {
         username: this.formData.username,
         bio: this.formData.bio,
         avatar_url: avatarUrl,
+        is_private: this.formData.is_private,
         updated_at: new Date().toISOString()
       });
 

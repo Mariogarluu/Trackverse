@@ -1,24 +1,17 @@
 import { Routes } from '@angular/router';
-import { HomeComponent } from './features/home/home.component';
-import { LibraryComponent } from './features/library/library.component';
-import { SearchComponent } from './features/search/search.component';
 import { AuthGuard } from './core/auth.guard';
-
-import { ProfileComponent } from './features/profile/profile.component';
-import { LoginComponent } from './core/login/login.component';
-import { OnboardingComponent } from './features/onboarding/onboarding.component';
 import { OnboardingGuard, AlreadyOnboardedGuard } from './core/guards/onboarding.guard';
 
 export const routes: Routes = [
     {
         path: 'login',
-        component: LoginComponent,
+        loadComponent: () => import('./core/login/login.component').then(m => m.LoginComponent),
         // If already logged in & onboarded, go to home. If not onboarded, go to onboarding.
         canActivate: [AlreadyOnboardedGuard]
     },
     {
         path: 'onboarding',
-        component: OnboardingComponent,
+        loadComponent: () => import('./features/onboarding/onboarding.component').then(m => m.OnboardingComponent),
         canActivate: [AuthGuard] // Must be logged in to do onboarding
     },
     {
@@ -28,17 +21,17 @@ export const routes: Routes = [
     },
     {
         path: 'home',
-        component: HomeComponent,
+        loadComponent: () => import('./features/home/home.component').then(m => m.HomeComponent),
         canActivate: [AuthGuard, OnboardingGuard]
     },
     {
         path: 'library',
-        component: LibraryComponent,
+        loadComponent: () => import('./features/library/library.component').then(m => m.LibraryComponent),
         canActivate: [AuthGuard, OnboardingGuard]
     },
     {
         path: 'search',
-        component: SearchComponent,
+        loadComponent: () => import('./features/search/search.component').then(m => m.SearchComponent),
         canActivate: [AuthGuard, OnboardingGuard]
     },
     {
@@ -47,8 +40,13 @@ export const routes: Routes = [
         canActivate: [AuthGuard, OnboardingGuard]
     },
     {
+        path: 'user/:username',
+        loadComponent: () => import('./features/social/user-profile.component').then(m => m.UserProfileComponent),
+        canActivate: [AuthGuard, OnboardingGuard]
+    },
+    {
         path: 'profile',
-        component: ProfileComponent,
+        loadComponent: () => import('./features/profile/profile.component').then(m => m.ProfileComponent),
         canActivate: [AuthGuard, OnboardingGuard]
     },
     {

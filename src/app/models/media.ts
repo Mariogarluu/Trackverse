@@ -70,6 +70,30 @@ export interface UserNotification {
     created_at: string;
 }
 
+export type ListVisibility = 'public' | 'friends' | 'private';
+
+export interface CustomListItem {
+    id: string;
+    list_id: string;
+    media_type: MediaType;
+    external_id: string;
+    title: string;
+    cover_url: string | null;
+    position: number;
+    added_at: string;
+}
+
+export interface CustomList {
+    id: string;
+    user_id: string;
+    title: string;
+    description: string | null;
+    visibility: ListVisibility;
+    created_at: string;
+    updated_at: string;
+    items?: CustomListItem[];
+}
+
 export interface MediaChapter {
     id: string;
     book_id: string;

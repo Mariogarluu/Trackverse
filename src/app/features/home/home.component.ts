@@ -174,6 +174,33 @@ interface UniverseCategory {
                     <p class="text-[11px] text-muted mt-1">Te avisaremos cuando salgan nuevos episodios, capítulos, DLCs o spin-offs.</p>
                   </div>
                 </div>
+
+                <!-- Discreet Sync Footer -->
+                <div class="px-4 py-2.5 border-t border-hairline bg-white/[0.02] flex items-center justify-between gap-2">
+                  <span class="text-[11px] text-muted">Sincronización manual</span>
+                  <button
+                    type="button"
+                    (click)="checkCatalogUpdates()"
+                    [disabled]="syncingUpdates()"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium text-muted hover:text-ink hover:bg-white/[0.06] border border-transparent hover:border-white/[0.08] disabled:opacity-60 disabled:cursor-not-allowed transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  >
+                    <svg
+                      class="w-3.5 h-3.5 shrink-0"
+                      [class.animate-spin]="syncingUpdates()"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.85"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/>
+                      <path d="M21 3v5h-5"/>
+                    </svg>
+                    <span>{{ syncingUpdates() ? 'Buscando...' : 'Buscar novedades' }}</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -947,6 +974,7 @@ export class HomeComponent implements OnInit {
   notifications = signal<UserNotification[]>([]);
   notificationsOpen = signal(false);
   notificationsLoading = signal(false);
+  syncingUpdates = signal(false);
 
   unreadNotifications = computed(() => this.notifications().filter(n => !n.read));
   unreadCount = computed(() => this.unreadNotifications().length);
@@ -1174,6 +1202,40 @@ export class HomeComponent implements OnInit {
       await this.mediaService.markAllNotificationsRead(this.currentUserId);
     } catch (e) {
       console.error('Error marking all notifications as read', e);
+    }
+  }
+
+  async checkCatalogUpdates() {
+    if (this.syncingUpdates()) return;
+    this.syncingUpdates.set(true);
+
+    try {
+      const { data, error }: any = await this.supabase.client.functions.invoke('sync-catalog-updates', {
+        body: { batch_size: 10 }
+      });
+
+      if (error) throw error;
+      if (data?.error) throw new Error(data.error);
+
+      if (this.currentUserId) {
+        await this.loadNotifications(this.currentUserId);
+      }
+
+      const created = Number(data?.notifications_created) || 0;
+      if (created > 0) {
+        this.toast.success(
+          created === 1
+            ? 'Se encontró 1 novedad nueva.'
+            : `Se encontraron ${created} novedades nuevas.`
+        );
+      } else {
+        this.toast.info('Todo al día. No se detectaron novedades nuevas.');
+      }
+    } catch (e) {
+      console.error('Error checking catalog updates:', e);
+      this.toast.error('No se pudieron buscar novedades. Inténtalo de nuevo.');
+    } finally {
+      this.syncingUpdates.set(false);
     }
   }
 

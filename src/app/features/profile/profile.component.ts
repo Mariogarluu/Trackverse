@@ -1,12 +1,28 @@
-import { Component, inject, signal, OnInit } from '@angular/core';
+import { Component, computed, inject, signal, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { SupabaseService } from '../../core/supabase.service';
 import { MediaService } from '../../core/media.service';
-import { UniversalMediaItem } from '../../models/media';
+import { MediaType, UniversalMediaItem } from '../../models/media';
 import { MediaCardComponent } from '../../shared/components/media-card/media-card.component';
 import { MediaDetailModalComponent } from '../../shared/components/media-detail-modal/media-detail-modal.component';
 import { EditProfileModalComponent } from './edit-profile-modal.component';
+
+interface TypeDistributionRow {
+  type: MediaType;
+  label: string;
+  color: string;
+  count: number;
+  percent: number;
+  widthPercent: number;
+}
+
+interface RatingBucket {
+  rating: number;
+  label: string;
+  count: number;
+  heightPercent: number;
+}
 
 @Component({
   selector: 'app-profile',
@@ -45,6 +61,20 @@ import { EditProfileModalComponent } from './edit-profile-modal.component';
           <div *ngFor="let i of [1, 2, 3, 4]" class="rounded-2xl bg-surface/75 border border-hairline p-5 space-y-3">
             <div class="h-3 w-20 rounded skeleton-block"></div>
             <div class="h-8 w-12 rounded skeleton-block"></div>
+          </div>
+        </section>
+
+        <section class="space-y-4">
+          <div class="h-6 w-52 rounded skeleton-block"></div>
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div *ngFor="let i of [1, 2, 3, 4]" class="rounded-2xl bg-surface/75 border border-hairline p-5 space-y-3">
+              <div class="h-3 w-24 rounded skeleton-block"></div>
+              <div class="h-8 w-16 rounded skeleton-block"></div>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div class="h-60 rounded-2xl bg-surface/75 border border-hairline skeleton-block"></div>
+            <div class="h-60 rounded-2xl bg-surface/75 border border-hairline skeleton-block"></div>
           </div>
         </section>
 
@@ -137,6 +167,153 @@ import { EditProfileModalComponent } from './edit-profile-modal.component';
         </div>
       </section>
 
+      <!-- Estadísticas de tu universo -->
+      <section aria-labelledby="universe-stats-heading" class="mb-10 space-y-5">
+        <div class="flex items-baseline justify-between gap-4">
+          <h2 id="universe-stats-heading" class="font-display text-xl font-semibold tracking-tight text-ink">
+            Estadísticas de tu universo
+          </h2>
+          <span class="text-xs text-muted tabular-nums">
+            {{ stats().total }} {{ stats().total === 1 ? 'obra registrada' : 'obras registradas' }}
+          </span>
+        </div>
+
+        <!-- 4 Contadores tabular-nums -->
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="rounded-2xl bg-surface/75 backdrop-blur-md border border-hairline p-5">
+            <span class="flex items-center gap-2 text-[11px] uppercase tracking-wider text-muted font-medium mb-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#818CF8]"></span>Horas jugadas
+            </span>
+            <span class="font-display text-3xl font-semibold tabular-nums text-ink">
+              {{ universeCounters().hoursPlayed | number:'1.0-1' }}
+            </span>
+          </div>
+
+          <div class="rounded-2xl bg-surface/75 backdrop-blur-md border border-hairline p-5">
+            <span class="flex items-center gap-2 text-[11px] uppercase tracking-wider text-muted font-medium mb-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#38BDF8]"></span>Episodios vistos
+            </span>
+            <span class="font-display text-3xl font-semibold tabular-nums text-ink">
+              {{ universeCounters().episodesWatched | number:'1.0-0' }}
+            </span>
+          </div>
+
+          <div class="rounded-2xl bg-surface/75 backdrop-blur-md border border-hairline p-5">
+            <span class="flex items-center gap-2 text-[11px] uppercase tracking-wider text-muted font-medium mb-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#34D399]"></span>Páginas leídas
+            </span>
+            <span class="font-display text-3xl font-semibold tabular-nums text-ink">
+              {{ universeCounters().pagesRead | number:'1.0-0' }}
+            </span>
+          </div>
+
+          <div class="rounded-2xl bg-surface/75 backdrop-blur-md border border-hairline p-5">
+            <span class="flex items-center gap-2 text-[11px] uppercase tracking-wider text-muted font-medium mb-2">
+              <span class="w-1.5 h-1.5 rounded-full bg-[#FB923C]"></span>Capítulos leídos
+            </span>
+            <span class="font-display text-3xl font-semibold tabular-nums text-ink">
+              {{ universeCounters().chaptersRead | number:'1.0-0' }}
+            </span>
+          </div>
+        </div>
+
+        <!-- Distribución por tipo + Histograma de valoraciones -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <!-- Distribución por tipo (6 barras horizontales) -->
+          <div class="rounded-2xl bg-surface/75 backdrop-blur-md border border-hairline p-5 sm:p-6">
+            <div class="flex items-center justify-between gap-3 mb-5">
+              <h3 class="font-display text-sm font-semibold text-ink">Distribución por tipo</h3>
+              <span class="text-[11px] text-muted tabular-nums">6 categorías</span>
+            </div>
+
+            <div class="space-y-3.5">
+              <div *ngFor="let row of typeDistribution()" class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="inline-flex items-center gap-2 font-medium text-ink">
+                    <span
+                      class="w-2 h-2 rounded-full shrink-0"
+                      [style.backgroundColor]="row.color"
+                      [style.boxShadow]="'0 0 8px ' + row.color"
+                    ></span>
+                    {{ row.label }}
+                  </span>
+                  <span class="text-muted tabular-nums">
+                    <span class="text-ink font-semibold">{{ row.count }}</span>
+                    <span class="ml-1.5 text-[11px]">({{ row.percent }}%)</span>
+                  </span>
+                </div>
+                <div class="h-2 w-full rounded-full bg-white/[0.06] overflow-hidden">
+                  <div
+                    class="h-full rounded-full transition-all duration-500"
+                    [style.width.%]="row.widthPercent"
+                    [style.backgroundColor]="row.color"
+                  ></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Histograma de valoraciones (0.5–5.0) estilo Letterboxd -->
+          <div class="rounded-2xl bg-surface/75 backdrop-blur-md border border-hairline p-5 sm:p-6 flex flex-col justify-between">
+            <div class="flex items-start justify-between gap-4 mb-5">
+              <div>
+                <h3 class="font-display text-sm font-semibold text-ink">Valoraciones</h3>
+                <p class="text-[11px] text-muted mt-0.5 tabular-nums">
+                  {{ ratingHistogram().ratedCount }}
+                  {{ ratingHistogram().ratedCount === 1 ? 'obra valorada' : 'obras valoradas' }}
+                </p>
+              </div>
+
+              <div class="text-right">
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-gold/10 border border-gold/25">
+                  <svg class="w-3.5 h-3.5 text-[#E5A93C] fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 2.75l2.85 5.77 6.37.93-4.61 4.49 1.09 6.34L12 17.28l-5.7 3 1.09-6.34-4.61-4.49 6.37-.93L12 2.75z"/>
+                  </svg>
+                  <span class="font-display text-base font-semibold tabular-nums text-[#E5A93C]">
+                    {{ ratingHistogram().ratedCount > 0 ? (ratingHistogram().average | number:'1.1-2') : '—' }}
+                  </span>
+                </div>
+                <span class="block text-[10px] uppercase tracking-wider text-muted mt-1">Nota media</span>
+              </div>
+            </div>
+
+            <div>
+              <div class="h-36 flex items-end gap-1.5 sm:gap-2 px-1 pt-4 border-b border-hairline">
+                <div
+                  *ngFor="let bucket of ratingHistogram().buckets"
+                  class="group relative flex-1 h-full flex flex-col items-center justify-end"
+                  [title]="bucket.label + ' ★ · ' + bucket.count + (bucket.count === 1 ? ' obra' : ' obras')"
+                  [attr.aria-label]="bucket.label + ' estrellas: ' + bucket.count + (bucket.count === 1 ? ' obra' : ' obras')"
+                >
+                  <span
+                    *ngIf="bucket.count > 0"
+                    class="mb-1 text-[10px] font-medium tabular-nums text-muted group-hover:text-[#E5A93C] transition-colors"
+                  >
+                    {{ bucket.count }}
+                  </span>
+                  <div
+                    class="w-full rounded-t-md transition-all duration-300"
+                    [style.height.%]="bucket.heightPercent"
+                    [style.backgroundColor]="bucket.count > 0 ? '#E5A93C' : 'rgba(255, 255, 255, 0.08)'"
+                    [class.opacity-85]="bucket.count > 0"
+                    [class.group-hover:opacity-100]="bucket.count > 0"
+                  ></div>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-10 gap-1.5 sm:gap-2 px-1 mt-2">
+                <span
+                  *ngFor="let bucket of ratingHistogram().buckets"
+                  class="text-center text-[10px] tabular-nums text-muted"
+                >
+                  {{ bucket.label }}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- Recent Activity Grid -->
       <section>
         <div class="flex items-center justify-between mb-4">
@@ -170,15 +347,119 @@ export class ProfileComponent implements OnInit {
   supabase = inject(SupabaseService);
   mediaService = inject(MediaService);
 
+  private readonly categoryDefinitions: { type: MediaType; label: string; color: string }[] = [
+    { type: 'game', label: 'Juegos', color: '#818CF8' },
+    { type: 'show', label: 'Series', color: '#38BDF8' },
+    { type: 'movie', label: 'Películas', color: '#F59E0B' },
+    { type: 'anime', label: 'Anime', color: '#F472B6' },
+    { type: 'book', label: 'Libros', color: '#34D399' },
+    { type: 'manga', label: 'Manga', color: '#FB923C' },
+  ];
+  private readonly ratingSteps = [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 4.5, 5.0];
+
   profile = signal<any>(null);
+  library = signal<UniversalMediaItem[]>([]);
   stats = signal({ total: 0, watching: 0, completed: 0, planned: 0 });
   recentItems = signal<UniversalMediaItem[]>([]);
   selectedItem = signal<UniversalMediaItem | null>(null);
   isEditing = signal(false);
   loading = signal(true);
 
+  universeCounters = computed(() => {
+    let hoursPlayed = 0;
+    let episodesWatched = 0;
+    let pagesRead = 0;
+    let chaptersRead = 0;
+
+    for (const item of this.library()) {
+      const progress = this.getEffectiveProgress(item);
+      if (item.type === 'game') {
+        hoursPlayed += progress;
+      } else if (item.type === 'show' || item.type === 'anime') {
+        episodesWatched += progress;
+      } else if (item.type === 'book') {
+        pagesRead += progress;
+      } else if (item.type === 'manga') {
+        chaptersRead += progress;
+      }
+    }
+
+    return {
+      hoursPlayed: Math.round(hoursPlayed * 10) / 10,
+      episodesWatched: Math.round(episodesWatched),
+      pagesRead: Math.round(pagesRead),
+      chaptersRead: Math.round(chaptersRead),
+    };
+  });
+
+  typeDistribution = computed<TypeDistributionRow[]>(() => {
+    const items = this.library();
+    const total = items.length;
+    const counts = new Map<MediaType, number>();
+
+    for (const item of items) {
+      counts.set(item.type, (counts.get(item.type) || 0) + 1);
+    }
+
+    return this.categoryDefinitions.map(cat => {
+      const count = counts.get(cat.type) || 0;
+      const widthPercent = total > 0 ? (count / total) * 100 : 0;
+      return {
+        ...cat,
+        count,
+        percent: total > 0 ? Math.round(widthPercent) : 0,
+        widthPercent,
+      };
+    });
+  });
+
+  ratingHistogram = computed<{ buckets: RatingBucket[]; average: number; ratedCount: number }>(() => {
+    const counts = new Map<number, number>(this.ratingSteps.map(step => [step, 0]));
+    let sum = 0;
+    let ratedCount = 0;
+
+    for (const item of this.library()) {
+      const rawRating = item.tracking?.rating;
+      if (typeof rawRating !== 'number' || !Number.isFinite(rawRating) || rawRating <= 0) {
+        continue;
+      }
+      const snapped = Math.min(5, Math.max(0.5, Math.round(rawRating * 2) / 2));
+      counts.set(snapped, (counts.get(snapped) || 0) + 1);
+      sum += rawRating;
+      ratedCount++;
+    }
+
+    const maxCount = Math.max(...Array.from(counts.values()), 1);
+    const buckets: RatingBucket[] = this.ratingSteps.map(step => {
+      const count = counts.get(step) || 0;
+      const heightPercent = count > 0
+        ? Math.max(10, Math.round((count / maxCount) * 100))
+        : 4;
+      return {
+        rating: step,
+        label: step.toFixed(1),
+        count,
+        heightPercent,
+      };
+    });
+
+    return {
+      buckets,
+      average: ratedCount > 0 ? sum / ratedCount : 0,
+      ratedCount,
+    };
+  });
+
   ngOnInit() {
     this.refreshProfile();
+  }
+
+  private getEffectiveProgress(item: UniversalMediaItem): number {
+    const raw = Number(item.tracking?.progress) || 0;
+    if (raw === 0 && item.tracking?.status === 'completed') {
+      return Math.max(0, Number(item.metadata?.total_prog) || 0);
+    }
+    return Math.max(0, raw);
   }
 
   async refreshProfile() {
@@ -198,6 +479,7 @@ export class ProfileComponent implements OnInit {
       }
 
       const library = await this.mediaService.getLibrary(user.id);
+      this.library.set(library);
       this.stats.set({
         total: library.length,
         watching: library.filter(i => i.tracking?.status === 'watching').length,

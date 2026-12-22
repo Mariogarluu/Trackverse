@@ -3,6 +3,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Subject, debounceTime, distinctUntilChanged, map } from 'rxjs';
 import { SupabaseService } from '../../core/supabase.service';
 import { MediaType, UniversalMediaItem } from '../../models/media';
 import { MediaCardComponent } from '../../shared/components/media-card/media-card.component';
@@ -85,6 +86,7 @@ interface PopularSearchChip {
                 type="text"
                 enterkeyhint="search"
                 [(ngModel)]="query"
+                (ngModelChange)="onQueryChange($event)"
                 name="query"
                 placeholder="Buscar juegos, series, películas, anime, libros o manga..."
                 aria-label="Buscar en el catálogo"
@@ -443,6 +445,9 @@ export class SearchComponent implements OnInit {
 
   skeletonItems = Array.from({ length: 12 }, (_, i) => i);
 
+  private searchQuery$ = new Subject<string>();
+  private searchRequestId = 0;
+
   query = '';
   lastQuery = '';
 
@@ -462,6 +467,19 @@ export class SearchComponent implements OnInit {
         const rawType = params['type'] as SearchFilterType | undefined;
         if (rawType && validTypes.includes(rawType)) {
           this.activeType.set(rawType);
+        }
+      });
+
+    this.searchQuery$
+      .pipe(
+        map(value => value.trim()),
+        debounceTime(400),
+        distinctUntilChanged(),
+        takeUntilDestroyed(this.destroyRef)
+      )
+      .subscribe(trimmed => {
+        if (trimmed.length >= 2 && trimmed !== this.lastQuery) {
+          this.search();
         }
       });
   }
@@ -529,29 +547,53 @@ export class SearchComponent implements OnInit {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  onQueryChange(value: string) {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      this.searchRequestId++;
+      this.lastQuery = '';
+      this.hasSearched = false;
+      this.loading.set(false);
+      this.loadingStatusText.set('');
+      this.results.set([]);
+      this.searchQuery$.next('');
+      return;
+    }
+
+    this.searchQuery$.next(value);
+  }
+
   searchPopular(term: string) {
     this.query = term;
+    this.searchQuery$.next(term);
     this.activeType.set('all');
     this.search();
   }
 
   clearSearch() {
+    this.searchRequestId++;
     this.query = '';
     this.lastQuery = '';
     this.hasSearched = false;
+    this.loading.set(false);
+    this.loadingStatusText.set('');
     this.results.set([]);
+    this.searchQuery$.next('');
   }
 
   async search() {
     const trimmed = this.query.trim();
     if (!trimmed) return;
 
+    const reqId = ++this.searchRequestId;
     this.loading.set(true);
     this.hasSearched = true;
     this.lastQuery = trimmed;
     this.results.set([]);
     setTimeout(() => {
-      if (this.loading()) this.loadingStatusText.set('Buscando resultados');
+      if (reqId === this.searchRequestId && this.loading()) {
+        this.loadingStatusText.set('Buscando resultados');
+      }
     }, 80);
 
     try {
@@ -566,15 +608,22 @@ export class SearchComponent implements OnInit {
       });
 
       if (error) throw error;
+      if (reqId !== this.searchRequestId) return;
+
       const rawResults: UniversalMediaItem[] = Array.isArray(data) ? data : [];
       const enriched = await this.enrichResultsWithLibrary(rawResults);
+      if (reqId !== this.searchRequestId) return;
+
       this.results.set(enriched);
     } catch (e) {
+      if (reqId !== this.searchRequestId) return;
       console.error('Search failed', e);
       this.toast.error('Error al buscar en el catálogo.');
     } finally {
-      this.loading.set(false);
-      this.loadingStatusText.set('');
+      if (reqId === this.searchRequestId) {
+        this.loading.set(false);
+        this.loadingStatusText.set('');
+      }
     }
   }
 
