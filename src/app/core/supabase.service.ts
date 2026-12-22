@@ -81,7 +81,14 @@ export class SupabaseService {
     }
 
     async signInWithEmail(email: string) {
-        return this.supabase.auth.signInWithOtp({ email });
+        const emailRedirectTo = typeof window !== 'undefined'
+            ? `${window.location.origin}/home`
+            : undefined;
+
+        return this.supabase.auth.signInWithOtp({
+            email: email.trim(),
+            options: { emailRedirectTo }
+        });
     }
 
     /**
@@ -151,9 +158,14 @@ export class SupabaseService {
     }
 
     async signUp(email: string, password: string) {
+        const emailRedirectTo = typeof window !== 'undefined'
+            ? `${window.location.origin}/onboarding`
+            : undefined;
+
         return this.supabase.auth.signUp({
-            email,
-            password
+            email: email.trim(),
+            password,
+            options: { emailRedirectTo }
         });
     }
 

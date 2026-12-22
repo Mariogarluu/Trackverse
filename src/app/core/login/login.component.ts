@@ -66,20 +66,20 @@ import { ToastService } from '../toast.service';
               [ngClass]="loginMode() === 'otp' ? 'bg-elevated text-ink shadow-sm border border-white/10' : 'text-muted hover:text-ink border border-transparent'"
               class="flex-1 py-2 px-3 text-xs font-medium rounded-lg transition-all"
             >
-              Código al correo
+              Enlace al correo
             </button>
           </div>
 
           <h1 class="font-display text-xl font-semibold tracking-tight text-ink mb-1">
             <ng-container *ngIf="loginMode() === 'password'">{{ isRegistering() ? 'Crear cuenta' : 'Iniciar sesión' }}</ng-container>
-            <ng-container *ngIf="loginMode() === 'otp'">{{ otpStep() === 'email' ? 'Acceso sin contraseña' : 'Verificar código' }}</ng-container>
+            <ng-container *ngIf="loginMode() === 'otp'">{{ otpStep() === 'email' ? 'Acceso sin contraseña' : 'Revisa tu correo' }}</ng-container>
           </h1>
           <p class="text-xs text-muted mb-5">
             <ng-container *ngIf="loginMode() === 'password'">
               {{ isRegistering() ? (registerStep() === 'verify' ? 'Confirma tu correo electrónico.' : 'Empieza a registrar tu colección.') : 'Continúa donde lo dejaste.' }}
             </ng-container>
             <ng-container *ngIf="loginMode() === 'otp'">
-              {{ otpStep() === 'email' ? 'Te enviaremos un código de acceso a tu correo.' : 'Introduce el código que llegó a tu bandeja.' }}
+              {{ otpStep() === 'email' ? 'Te enviaremos un enlace de acceso directo.' : 'Pulsa el enlace que enviamos a tu bandeja para entrar.' }}
             </ng-container>
           </p>
 
@@ -118,24 +118,20 @@ import { ToastService } from '../toast.service';
               </div>
             </ng-container>
 
-            <!-- Step 2: Verify Registration OTP -->
+            <!-- Step 2: Confirm email link sent -->
             <ng-container *ngIf="isRegistering() && registerStep() === 'verify'">
-              <div>
-                <label for="register-otp" class="text-[11px] font-medium text-muted uppercase tracking-wider mb-1.5 block">Código de verificación</label>
-                <p class="text-xs text-muted mb-3">Enviado a <span class="text-ink font-medium">{{ email }}</span></p>
-                <input
-                  id="register-otp"
-                  type="text"
-                  [(ngModel)]="registerOtpCode"
-                  name="registerOtpCode"
-                  inputmode="numeric"
-                  autocomplete="one-time-code"
-                  required
-                  maxlength="8"
-                  pattern="[0-9]*"
-                  class="w-full px-4 py-3 text-center font-display text-2xl tracking-[0.35em] tabular-nums font-semibold rounded-xl bg-canvas/80 border border-hairline text-ink placeholder:text-muted/40 focus:border-accent focus:ring-1 focus:ring-accent/40 outline-none transition-colors"
-                  placeholder="000000"
+              <div class="rounded-xl bg-canvas/70 border border-hairline p-4 text-center">
+                <p class="text-sm text-ink font-medium mb-1">Enlace de confirmación enviado</p>
+                <p class="text-xs text-muted leading-relaxed">
+                  Abre el correo enviado a <span class="text-ink font-medium">{{ email }}</span> y pulsa el enlace para activar tu cuenta.
+                </p>
+                <button
+                  type="button"
+                  (click)="toggleRegistering()"
+                  class="mt-3 text-xs font-medium text-accent hover:text-accent-hover transition-colors"
                 >
+                  Volver a iniciar sesión
+                </button>
               </div>
             </ng-container>
 
@@ -157,6 +153,7 @@ import { ToastService } from '../toast.service';
             </div>
 
             <button
+              *ngIf="!isRegistering() || registerStep() === 'details'"
               type="submit"
               [disabled]="loading()"
               class="w-full py-2.5 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-medium transition-colors flex justify-center items-center gap-2 mt-1 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-accent/60 focus:ring-offset-2 focus:ring-offset-surface"
@@ -168,7 +165,6 @@ import { ToastService } from '../toast.service';
               <span>
                 <ng-container *ngIf="!isRegistering()">Entrar</ng-container>
                 <ng-container *ngIf="isRegistering() && registerStep() === 'details'">Crear cuenta</ng-container>
-                <ng-container *ngIf="isRegistering() && registerStep() === 'verify'">Verificar y entrar</ng-container>
               </span>
             </button>
 
@@ -197,25 +193,21 @@ import { ToastService } from '../toast.service';
               >
             </div>
 
-            <!-- Code Step -->
-            <div *ngIf="otpStep() === 'code'">
-              <label for="otp-code" class="text-[11px] font-medium text-muted uppercase tracking-wider mb-1.5 block">Código de verificación</label>
-              <input
-                id="otp-code"
-                type="text"
-                [(ngModel)]="otpCode"
-                name="otpCode"
-                inputmode="numeric"
-                autocomplete="one-time-code"
-                required
-                maxlength="8"
-                pattern="[0-9]*"
-                class="w-full px-4 py-3 text-center font-display text-2xl tracking-[0.35em] tabular-nums font-semibold rounded-xl bg-canvas/80 border border-hairline text-ink placeholder:text-muted/40 focus:border-accent focus:ring-1 focus:ring-accent/40 outline-none transition-colors"
-                placeholder="000000"
-              >
-              <div class="mt-3 text-center">
-                <button type="button" (click)="resetOtpStep()" class="text-xs font-medium text-muted hover:text-ink transition-colors">
-                  Enviar un código nuevo
+            <!-- Magic Link Sent Step -->
+            <div *ngIf="otpStep() === 'code'" class="rounded-xl bg-canvas/70 border border-hairline p-4 text-center">
+              <div class="w-10 h-10 rounded-full bg-accent/15 border border-accent/30 flex items-center justify-center mx-auto mb-3">
+                <svg class="w-5 h-5 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="20" height="16" x="2" y="4" rx="2"/>
+                  <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+                </svg>
+              </div>
+              <p class="text-sm font-medium text-ink mb-1">Enlace enviado</p>
+              <p class="text-xs text-muted leading-relaxed">
+                Hemos enviado un enlace de acceso a <span class="text-ink font-medium">{{ email }}</span>. Ábrelo desde este dispositivo para iniciar sesión.
+              </p>
+              <div class="mt-4">
+                <button type="button" (click)="resetOtpStep()" class="text-xs font-medium text-accent hover:text-accent-hover transition-colors">
+                  Enviar otro enlace
                 </button>
               </div>
             </div>
@@ -238,6 +230,7 @@ import { ToastService } from '../toast.service';
             </div>
 
             <button
+              *ngIf="otpStep() === 'email'"
               type="submit"
               [disabled]="loading()"
               class="w-full py-2.5 px-4 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-medium transition-colors flex justify-center items-center gap-2 mt-1 disabled:opacity-50 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-accent/60 focus:ring-offset-2 focus:ring-offset-surface"
@@ -246,7 +239,7 @@ import { ToastService } from '../toast.service';
                 <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="3"/>
                 <path class="opacity-90" fill="currentColor" d="M4 12a8 8 0 0 1 8-8v3a5 5 0 0 0-5 5H4z"/>
               </svg>
-              <span>{{ otpStep() === 'email' ? 'Enviar código' : 'Verificar' }}</span>
+              <span>Enviar enlace de acceso</span>
             </button>
           </form>
 
@@ -353,9 +346,8 @@ export class LoginComponent {
             this.toast.success('Cuenta creada. ¡Bienvenido!');
             this.router.navigate(['/onboarding']);
           } else {
-            // OTP needed to confirm email
-            this.toast.info('Revisa tu correo electrónico.');
-            this.successMessage.set('Hemos enviado un código a tu correo. Introdúcelo abajo para verificar tu cuenta.');
+            this.toast.info('Revisa tu correo para confirmar la cuenta.');
+            this.successMessage.set('Te hemos enviado un enlace de confirmación a tu correo.');
             this.registerStep.set('verify');
           }
         } else if (this.registerStep() === 'verify') {
@@ -400,8 +392,8 @@ export class LoginComponent {
         if (error) throw error;
 
         this.otpStep.set('code');
-        this.successMessage.set('Código enviado. Revisa tu correo electrónico.');
-        this.toast.success('Código enviado al correo');
+        this.successMessage.set('Enlace enviado. Revisa tu bandeja de entrada o spam.');
+        this.toast.success('Enlace enviado al correo');
       } else {
         const cleanCode = (this.otpCode || '').replace(/\s+/g, '');
         if (cleanCode.length < 6 || cleanCode.length > 8) throw new Error('Ingresa el código numérico recibido.');
