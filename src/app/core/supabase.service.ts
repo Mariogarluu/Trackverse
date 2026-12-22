@@ -29,8 +29,11 @@ export class SupabaseService {
                     autoRefreshToken: true,
                     detectSessionInUrl: true,
                     storage: typeof window !== 'undefined' ? window.localStorage : undefined,
-                    // Usar PKCE flow para mejor seguridad y evitar conflictos de locks
-                    flowType: 'pkce'
+                    // Usar PKCE flow y lock en memoria para evitar errores de Navigator LockManager en Angular/zone.js
+                    flowType: 'pkce',
+                    lock: async <R>(_name: string, _acquireTimeout: number, fn: () => Promise<R>): Promise<R> => {
+                        return await fn();
+                    }
                 },
                 global: {
                     headers: {
