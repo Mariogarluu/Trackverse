@@ -7,6 +7,26 @@ const corsHeaders = {
 };
 
 const REQUEST_TIMEOUT_MS = 10000;
+const EXTERNAL_API_TIMEOUT_MS = 9000;
+const MAX_CHAPTER_ITEMS = 3000;
+const MEDIA_DETAILS_MAX_CHAPTERS = 500;
+const MANGADEX_API_BASE = "https://api.mangadex.org";
+const MANGADEX_PAGE_LIMIT = 500;
+const MANGADEX_MAX_PAGES = 6;
+const MANGADEX_TOTAL_BUDGET_MS = 10000;
+const EXTERNAL_USER_AGENT = "Trackverse/1.0";
+
+interface ChapterItem {
+  chapter_number: number;
+  volume_number: number | null;
+  title: string;
+  release_date: string | null;
+}
+
+interface MangaDexChaptersResult {
+  mangadexId: string;
+  chapters: ChapterItem[];
+}
 
 interface DlcItem {
   external_id: string;
@@ -69,6 +89,7 @@ interface MediaDetailsData {
   metadata: Record<string, unknown>;
   seasons?: SeasonItem[];
   episodes?: EpisodeItem[];
+  chapters?: ChapterItem[];
   dlcs?: DlcItem[];
   relations?: RelationItem[];
 }
@@ -684,6 +705,385 @@ async function fetchMovieDetails(externalId: string): Promise<MediaDetailsData |
   };
 }
 
+// --- MangaDex & Open Library chapter helpers ---
+const MANGADEX_LANG_PRIORITY: Record<string, number> = {
+  es: 3,
+  "es-la": 2,
+  en: 1,
+};
+
+function normalizeTitle(value: string | null | undefined): string {
+  if (!value) return "";
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function formatIsoDateOnly(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const match = raw.trim().match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : null;
+}
+
+function parseVolumeNumber(raw: unknown): number | null {
+  if (raw === null || raw === undefined) return null;
+  const trimmed = String(raw).trim();
+  if (!trimmed) return null;
+  const parsed = parseInt(trimmed, 10);
+  return Number.isFinite(parsed) && parsed > 0 && parsed < 10000
+    ? parsed
+    : null;
+}
+
+function scoreTitleMatch(candidateRaw: string, targets: string[]): number {
+  const candidate = normalizeTitle(candidateRaw);
+  if (!candidate) return 0;
+  let best = 0;
+  for (const target of targets) {
+    if (!target) continue;
+    if (candidate === target) return 100;
+    const minLen = Math.min(candidate.length, target.length);
+    const maxLen = Math.max(candidate.length, target.length);
+    if (minLen >= 4 && (candidate.includes(target) || target.includes(candidate))) {
+      best = Math.max(best, 60 + Math.round((minLen / maxLen) * 20));
+      continue;
+    }
+    const cTokens = new Set(candidate.split(" ").filter(Boolean));
+    const tTokens = new Set(target.split(" ").filter(Boolean));
+    if (cTokens.size > 0 && tTokens.size > 0) {
+      let overlap = 0;
+      for (const tok of cTokens) {
+        if (tTokens.has(tok)) overlap++;
+      }
+      if (overlap > 0) {
+        const dice = (2 * overlap) / (cTokens.size + tTokens.size);
+        best = Math.max(best, Math.round(dice * 65));
+      }
+    }
+  }
+  return best;
+}
+
+function scoreMangaDexCandidate(manga: any, targets: string[]): number {
+  const attrs = manga?.attributes;
+  if (!attrs) return 0;
+
+  let best = 0;
+  const titleObj = attrs.title && typeof attrs.title === "object"
+    ? (attrs.title as Record<string, unknown>)
+    : {};
+
+  for (const key of ["en", "ja-ro"]) {
+    const val = titleObj[key];
+    if (typeof val === "string") {
+      best = Math.max(best, scoreTitleMatch(val, targets));
+    }
+  }
+
+  if (Array.isArray(attrs.altTitles)) {
+    for (const altObj of attrs.altTitles) {
+      if (!altObj || typeof altObj !== "object") continue;
+      for (const val of Object.values(altObj as Record<string, unknown>)) {
+        if (typeof val === "string") {
+          const s = scoreTitleMatch(val, targets);
+          best = Math.max(best, s === 100 ? 90 : Math.max(0, s - 8));
+        }
+      }
+    }
+  }
+
+  for (const [key, val] of Object.entries(titleObj)) {
+    if (key === "en" || key === "ja-ro") continue;
+    if (typeof val === "string") {
+      const s = scoreTitleMatch(val, targets);
+      best = Math.max(best, s === 100 ? 85 : Math.max(0, s - 10));
+    }
+  }
+
+  return best;
+}
+
+async function fetchMangaDexChapters(titles: {
+  english?: string | null;
+  romaji?: string | null;
+  native?: string | null;
+}): Promise<MangaDexChaptersResult | null> {
+  const deadline = Date.now() + MANGADEX_TOTAL_BUDGET_MS;
+  const rawQueries: string[] = [];
+  for (const t of [titles.english, titles.romaji, titles.native]) {
+    const cleaned = cleanText(t);
+    if (cleaned && !rawQueries.some((q) => normalizeTitle(q) === normalizeTitle(cleaned))) {
+      rawQueries.push(cleaned);
+    }
+  }
+  if (rawQueries.length === 0) return null;
+
+  const normalizedTargets = rawQueries.map((q) => normalizeTitle(q)).filter(Boolean);
+  const headers = { "User-Agent": EXTERNAL_USER_AGENT, Accept: "application/json" };
+
+  let bestId: string | null = null;
+  let bestScore = 0;
+
+  for (const queryTitle of rawQueries.slice(0, 2)) {
+    if (Date.now() >= deadline) break;
+    const searchUrl =
+      `${MANGADEX_API_BASE}/manga?title=${encodeURIComponent(queryTitle)}&limit=5&order[relevance]=desc`;
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(searchUrl, { headers }, EXTERNAL_API_TIMEOUT_MS);
+    } catch (err) {
+      console.warn(`MangaDex search failed for "${queryTitle}":`, err);
+      continue;
+    }
+    if (!res.ok) continue;
+
+    const json = await res.json();
+    const candidates: any[] = Array.isArray(json?.data) ? json.data : [];
+    for (const candidate of candidates) {
+      if (!candidate?.id || typeof candidate.id !== "string") continue;
+      const score = scoreMangaDexCandidate(candidate, normalizedTargets);
+      if (score > bestScore) {
+        bestScore = score;
+        bestId = candidate.id;
+      }
+    }
+    if (bestScore >= 85) break;
+  }
+
+  if (!bestId || bestScore < 45) return null;
+
+  const merged = new Map<
+    number,
+    {
+      chapter_number: number;
+      title: string | null;
+      titlePriority: number;
+      volume_number: number | null;
+      volumePriority: number;
+      release_date: string | null;
+      datePriority: number;
+    }
+  >();
+
+  let offset = 0;
+  for (let pageIdx = 0; pageIdx < MANGADEX_MAX_PAGES; pageIdx++) {
+    if (Date.now() >= deadline) break;
+    const feedUrl =
+      `${MANGADEX_API_BASE}/manga/${encodeURIComponent(bestId)}/feed` +
+      `?translatedLanguage[]=es&translatedLanguage[]=es-la&translatedLanguage[]=en` +
+      `&order[chapter]=asc&limit=${MANGADEX_PAGE_LIMIT}&offset=${offset}&includeEmptyPages=0`;
+
+    let res: Response;
+    try {
+      res = await fetchWithTimeout(feedUrl, { headers }, EXTERNAL_API_TIMEOUT_MS);
+    } catch (err) {
+      console.warn(`MangaDex feed failed at offset ${offset} for ${bestId}:`, err);
+      break;
+    }
+    if (!res.ok) break;
+
+    const page = await res.json();
+    const batch: any[] = Array.isArray(page?.data) ? page.data : [];
+    if (batch.length === 0) break;
+
+    for (const item of batch) {
+      const attrs = item?.attributes;
+      if (!attrs) continue;
+      const rawCh = attrs.chapter;
+      if (rawCh === null || rawCh === undefined || String(rawCh).trim() === "") {
+        continue;
+      }
+      const parsedCh = parseFloat(String(rawCh).trim());
+      if (!Number.isFinite(parsedCh) || parsedCh < 0 || parsedCh >= 100000) {
+        continue;
+      }
+      const chNum = Math.round(parsedCh * 100) / 100;
+      const lang = typeof attrs.translatedLanguage === "string"
+        ? attrs.translatedLanguage.toLowerCase()
+        : "";
+      const langPriority = MANGADEX_LANG_PRIORITY[lang] ?? 0;
+      const chTitle = cleanText(typeof attrs.title === "string" ? attrs.title : null);
+      const volNum = parseVolumeNumber(attrs.volume);
+      const relDate = formatIsoDateOnly(attrs.publishAt);
+
+      const existing = merged.get(chNum);
+      if (!existing) {
+        merged.set(chNum, {
+          chapter_number: chNum,
+          title: chTitle,
+          titlePriority: chTitle ? langPriority : -1,
+          volume_number: volNum,
+          volumePriority: volNum !== null ? langPriority : -1,
+          release_date: relDate,
+          datePriority: relDate !== null ? langPriority : -1,
+        });
+        continue;
+      }
+
+      if (chTitle && (existing.title === null || langPriority > existing.titlePriority)) {
+        existing.title = chTitle;
+        existing.titlePriority = langPriority;
+      }
+      if (volNum !== null && (existing.volume_number === null || langPriority > existing.volumePriority)) {
+        existing.volume_number = volNum;
+        existing.volumePriority = langPriority;
+      }
+      if (
+        relDate !== null &&
+        (existing.release_date === null ||
+          langPriority > existing.datePriority ||
+          (langPriority === existing.datePriority && relDate < existing.release_date))
+      ) {
+        existing.release_date = relDate;
+        existing.datePriority = langPriority;
+      }
+    }
+
+    offset += batch.length;
+    const total = typeof page?.total === "number" ? page.total : 0;
+    if (batch.length < MANGADEX_PAGE_LIMIT || (total > 0 && offset >= total)) {
+      break;
+    }
+  }
+
+  if (merged.size === 0) return null;
+
+  const chapters: ChapterItem[] = Array.from(merged.values())
+    .sort((a, b) => a.chapter_number - b.chapter_number)
+    .slice(0, MAX_CHAPTER_ITEMS)
+    .map((entry) => ({
+      chapter_number: entry.chapter_number,
+      volume_number: entry.volume_number,
+      title: entry.title || `Capítulo ${entry.chapter_number}`,
+      release_date: entry.release_date,
+    }));
+
+  return { mangadexId: bestId, chapters };
+}
+
+function parseOpenLibraryToc(rawToc: unknown): ChapterItem[] {
+  if (!Array.isArray(rawToc) || rawToc.length === 0) return [];
+  const titles: string[] = [];
+
+  for (const entry of rawToc) {
+    let title: string | null = null;
+    if (typeof entry === "string") {
+      title = cleanText(entry);
+    } else if (entry && typeof entry === "object") {
+      const obj = entry as Record<string, unknown>;
+      const rawTitle = typeof obj.title === "string" ? cleanText(obj.title) : null;
+      const rawLabel = typeof obj.label === "string" ? cleanText(obj.label) : null;
+      const rawValue = typeof obj.value === "string" ? cleanText(obj.value) : null;
+      if (rawLabel && rawTitle) {
+        title = rawTitle.toLowerCase().startsWith(rawLabel.toLowerCase())
+          ? rawTitle
+          : `${rawLabel}: ${rawTitle}`;
+      } else {
+        title = rawTitle || rawLabel || rawValue;
+      }
+    }
+    if (title) titles.push(title);
+  }
+
+  if (titles.length === 0) return [];
+  return titles.slice(0, MAX_CHAPTER_ITEMS).map((title, idx) => ({
+    chapter_number: idx + 1,
+    volume_number: null,
+    title,
+    release_date: null,
+  }));
+}
+
+function extractBestTocFromEditions(entries: unknown): ChapterItem[] {
+  if (!Array.isArray(entries)) return [];
+  let best: ChapterItem[] = [];
+  for (const edition of entries) {
+    const parsed = parseOpenLibraryToc((edition as any)?.table_of_contents);
+    if (parsed.length > best.length) {
+      best = parsed;
+    }
+  }
+  return best;
+}
+
+async function fetchOpenLibraryWorkToc(cleanWorkId: string): Promise<ChapterItem[]> {
+  if (!cleanWorkId) return [];
+  const headers = { "User-Agent": EXTERNAL_USER_AGENT, Accept: "application/json" };
+  try {
+    const res = await fetchWithTimeout(
+      `https://openlibrary.org/works/${encodeURIComponent(cleanWorkId)}/editions.json?limit=15`,
+      { headers },
+      EXTERNAL_API_TIMEOUT_MS,
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    return extractBestTocFromEditions(data?.entries);
+  } catch (err) {
+    console.warn(`Open Library editions TOC failed for ${cleanWorkId}:`, err);
+    return [];
+  }
+}
+
+async function fetchOpenLibraryTocByIsbnOrTitle(
+  isbn?: string | null,
+  title?: string | null,
+): Promise<ChapterItem[]> {
+  const headers = { "User-Agent": EXTERNAL_USER_AGENT, Accept: "application/json" };
+  const cleanIsbn = typeof isbn === "string" ? isbn.replace(/[^0-9Xx]/g, "") : "";
+
+  if (cleanIsbn) {
+    try {
+      const res = await fetchWithTimeout(
+        `https://openlibrary.org/isbn/${encodeURIComponent(cleanIsbn)}.json`,
+        { headers },
+        EXTERNAL_API_TIMEOUT_MS,
+      );
+      if (res.ok) {
+        const edition = await res.json();
+        const directToc = parseOpenLibraryToc(edition?.table_of_contents);
+        if (directToc.length > 0) return directToc;
+        const workKey = edition?.works?.[0]?.key;
+        if (typeof workKey === "string") {
+          const workId = workKey.replace(/^\/works\//, "");
+          const workToc = await fetchOpenLibraryWorkToc(workId);
+          if (workToc.length > 0) return workToc;
+        }
+      }
+    } catch (err) {
+      console.warn(`Open Library ISBN TOC failed for ${cleanIsbn}:`, err);
+    }
+  }
+
+  const cleanTitle = cleanText(title);
+  if (cleanTitle) {
+    try {
+      const res = await fetchWithTimeout(
+        `https://openlibrary.org/search.json?title=${encodeURIComponent(cleanTitle)}&limit=3`,
+        { headers },
+        EXTERNAL_API_TIMEOUT_MS,
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const docs: any[] = Array.isArray(data?.docs) ? data.docs : [];
+        for (const doc of docs) {
+          const docKey = typeof doc?.key === "string" ? doc.key : "";
+          const workId = docKey.replace(/^\/works\//, "");
+          if (!workId) continue;
+          const workToc = await fetchOpenLibraryWorkToc(workId);
+          if (workToc.length > 0) return workToc;
+        }
+      }
+    } catch (err) {
+      console.warn(`Open Library search TOC failed for "${cleanTitle}":`, err);
+    }
+  }
+
+  return [];
+}
+
 // --- 4. Anime & Manga (AniList) ---
 const ANILIST_RELATION_MAP: Record<string, RelationItem["relation_type"]> = {
   SEQUEL: "sequel",
@@ -864,6 +1264,42 @@ async function fetchAniListDetails(
     (m.staff?.edges || []).find((e: any) => /story/i.test(e?.role || "")) ||
     m.staff?.edges?.[0];
 
+  const mdResult = await fetchMangaDexChapters({
+    english: m.title?.english,
+    romaji: m.title?.romaji,
+    native: m.title?.native,
+  }).catch((err) => {
+    console.warn(`MangaDex lookup failed for manga-${m.id}:`, err);
+    return null;
+  });
+
+  const mdChapters = mdResult?.chapters ?? [];
+  const usedMangaDex = mdChapters.length > 0;
+
+  let maxMdChapter = 0;
+  let maxMdVolume = 0;
+  for (const ch of mdChapters) {
+    if (ch.chapter_number > maxMdChapter) maxMdChapter = ch.chapter_number;
+    if (ch.volume_number !== null && ch.volume_number > maxMdVolume) {
+      maxMdVolume = ch.volume_number;
+    }
+  }
+
+  const anilistChapters = typeof m.chapters === "number" ? m.chapters : null;
+  const anilistVolumes = typeof m.volumes === "number" ? m.volumes : null;
+  const mdChapterCount =
+    maxMdChapter > 0 ? Math.floor(maxMdChapter) : (mdChapters.length || null);
+  const mdVolumeCount = maxMdVolume > 0 ? maxMdVolume : null;
+
+  const chaptersCount =
+    anilistChapters !== null && mdChapterCount !== null
+      ? Math.max(anilistChapters, mdChapterCount)
+      : (anilistChapters ?? mdChapterCount);
+  const volumesCount =
+    anilistVolumes !== null && mdVolumeCount !== null
+      ? Math.max(anilistVolumes, mdVolumeCount)
+      : (anilistVolumes ?? mdVolumeCount);
+
   return {
     provider: "anilist",
     id: `manga-${m.id}`,
@@ -874,15 +1310,22 @@ async function fetchAniListDetails(
     metadata: {
       creator: authorEdge?.node?.name?.full || "Manga",
       extra_info: year ? `${year} · Manga` : "Manga",
-      total_prog: m.chapters ?? 0,
-      chapters: m.chapters ?? null,
-      volumes: m.volumes ?? null,
+      total_prog: chaptersCount ?? 0,
+      chapters: chaptersCount,
+      volumes: volumesCount,
+      volumes_count: volumesCount,
+      chapters_count: usedMangaDex ? mdChapters.length : chaptersCount,
+      source: usedMangaDex ? "mangadex" : "anilist",
+      mangadex_id: mdResult?.mangadexId ?? null,
       format: m.format || null,
       release_date: startDate,
       release_status: m.status || null,
       rating,
       genres: Array.isArray(m.genres) ? m.genres : [],
     },
+    ...(usedMangaDex && mdChapters.length <= MEDIA_DETAILS_MAX_CHAPTERS
+      ? { chapters: mdChapters }
+      : {}),
     relations,
   };
 }
@@ -933,21 +1376,24 @@ async function fetchOpenLibraryDetails(
   }
 
   let pages: number | null = null;
+  let chapters: ChapterItem[] = [];
   try {
     const edRes = await fetchWithTimeout(
-      `https://openlibrary.org/works/${encodeURIComponent(cleanId)}/editions.json?limit=5`,
-      {},
-      5000,
+      `https://openlibrary.org/works/${encodeURIComponent(cleanId)}/editions.json?limit=15`,
+      { headers: { "User-Agent": EXTERNAL_USER_AGENT, Accept: "application/json" } },
+      EXTERNAL_API_TIMEOUT_MS,
     );
     if (edRes.ok) {
       const edData = await edRes.json();
-      const found = (edData?.entries || []).find(
+      const entries = Array.isArray(edData?.entries) ? edData.entries : [];
+      const found = entries.find(
         (e: any) => typeof e?.number_of_pages === "number" && e.number_of_pages > 0,
       );
       if (found) pages = found.number_of_pages;
+      chapters = extractBestTocFromEditions(entries);
     }
   } catch {
-    // Pages optional
+    // Pages and TOC optional
   }
 
   const rawDesc =
@@ -976,7 +1422,9 @@ async function fetchOpenLibraryDetails(
       author: authorName,
       release_date: releaseDate,
       genres: Array.isArray(work?.subjects) ? work.subjects.slice(0, 6) : [],
+      ...(chapters.length > 0 ? { chapters_count: chapters.length } : {}),
     },
+    ...(chapters.length > 0 ? { chapters } : {}),
   };
 }
 
@@ -1016,11 +1464,16 @@ async function fetchBookDetails(
     info.industryIdentifiers?.[0]?.identifier ||
     null;
 
-  // Fallback to Open Library cover/pages if Google Books omitted them
+  // Fallback to Open Library cover/TOC if available
   let coverUrl = normalizeGoogleBookCover(info.imageLinks);
   if (!coverUrl && isbn) {
     coverUrl = `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg`;
   }
+
+  const chapters = await fetchOpenLibraryTocByIsbnOrTitle(
+    isbn,
+    cleanText(info.title),
+  ).catch(() => []);
 
   return {
     provider: "google_books",
@@ -1043,7 +1496,9 @@ async function fetchBookDetails(
           ? Math.round(info.averageRating * 2 * 10) / 10
           : null,
       genres: Array.isArray(info.categories) ? info.categories : [],
+      ...(chapters.length > 0 ? { chapters_count: chapters.length } : {}),
     },
+    ...(chapters.length > 0 ? { chapters } : {}),
   };
 }
 

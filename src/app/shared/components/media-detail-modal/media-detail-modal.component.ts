@@ -20,6 +20,17 @@ import { ToastService } from '../../../core/toast.service';
 import { SupabaseService } from '../../../core/supabase.service';
 import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
 
+interface MangaVolumeGroup {
+   key: string;
+   volumeNumber: number | null;
+   label: string;
+   chapters: MediaChapter[];
+   readCount: number;
+   totalCount: number;
+   progressPercent: number;
+   allRead: boolean;
+}
+
 @Component({
    selector: 'app-media-detail-modal',
    standalone: true,
@@ -394,49 +405,130 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
             </div>
           </section>
 
-          <!-- 3. MANGA: Chapters Checklist -->
+          <!-- 3. MANGA: Chapters Grouped by Volume -->
           <section *ngIf="item.type === 'manga' && !loadingDetails && (chapters.length > 0 || item.tracking)" class="mb-7">
             <div class="flex items-center justify-between mb-3">
               <div class="flex items-center gap-2">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-[#FB923C]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
                 </svg>
                 <h3 class="text-sm font-semibold tracking-wide text-white uppercase">Capítulos</h3>
               </div>
-              <span *ngIf="chapters.length > 0" class="text-xs text-slate-400">
-                {{ readChaptersCount }} / {{ chapters.length }} leídos
+              <span *ngIf="chapters.length > 0" class="text-xs text-slate-400 tabular-nums">
+                <ng-container *ngIf="mangaVolumeGroups.length > 1">{{ mangaVolumeGroups.length }} vols · </ng-container>{{ readChaptersCount }} / {{ chapters.length }} leídos
               </span>
             </div>
 
-            <div *ngIf="chapters.length > 0; else noMangaChapters" class="bg-[#181C26] border border-white/5 rounded-xl overflow-hidden">
-              <div class="max-h-72 overflow-y-auto divide-y divide-white/5 custom-scrollbar">
-                <label
-                  *ngFor="let ch of visibleChapters; trackBy: trackByChapterId"
-                  class="flex items-center gap-3 px-4 py-2.5 text-xs hover:bg-white/[0.03] transition-colors cursor-pointer">
-                  <input
-                    *ngIf="item.tracking"
-                    type="checkbox"
-                    [checked]="ch.read"
-                    (change)="toggleChapter(ch)"
-                    class="w-4 h-4 rounded border-white/20 bg-[#12151C] text-primary focus:ring-primary cursor-pointer"
-                  >
-                  <span class="font-mono text-slate-400 w-10 shrink-0">#{{ ch.chapter_number }}</span>
-                  <span *ngIf="ch.volume_number" class="px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[10px] text-slate-300 shrink-0">
-                    Vol. {{ ch.volume_number }}
-                  </span>
-                  <span class="truncate flex-1 text-slate-200" [class.line-through]="ch.read" [class.text-slate-500]="ch.read">
-                    {{ ch.title || ('Capítulo ' + ch.chapter_number) }}
-                  </span>
-                </label>
-              </div>
+            <div *ngIf="chapters.length > 0; else noMangaChapters" class="space-y-2.5 max-h-[26rem] overflow-y-auto pr-1 custom-scrollbar">
+              <div
+                *ngFor="let vol of mangaVolumeGroups; trackBy: trackByVolumeKey"
+                class="bg-[#181C26] border border-white/5 rounded-xl overflow-hidden">
 
-              <div *ngIf="chapters.length > visibleChaptersLimit" class="px-4 py-2.5 border-t border-white/5 bg-[#12151C]/60 flex justify-center">
-                <button
-                  type="button"
-                  (click)="showMoreChapters()"
-                  class="text-xs font-medium text-primary hover:underline">
-                  Mostrar más capítulos ({{ chapters.length - visibleChaptersLimit }} restantes)
-                </button>
+                <!-- Volume Accordion Header -->
+                <div
+                  role="button"
+                  tabindex="0"
+                  (click)="toggleVolume(vol.key)"
+                  (keydown.enter)="toggleVolume(vol.key)"
+                  (keydown.space)="$event.preventDefault(); toggleVolume(vol.key)"
+                  [attr.aria-expanded]="isVolumeExpanded(vol.key)"
+                  class="cursor-pointer hover:bg-white/[0.03] transition-colors">
+                  <div class="flex items-center justify-between gap-3 px-4 py-3 text-xs">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span class="font-semibold text-slate-100 truncate">{{ vol.label }}</span>
+                      <span class="text-slate-400 tabular-nums shrink-0">{{ vol.readCount }} / {{ vol.totalCount }} caps</span>
+                    </div>
+
+                    <div class="flex items-center gap-2.5 shrink-0">
+                      <button
+                        *ngIf="item.tracking"
+                        type="button"
+                        (click)="markVolumeRead(vol, $event)"
+                        [disabled]="bulkUpdatingChapters || vol.allRead"
+                        class="px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap flex items-center gap-1"
+                        [ngClass]="vol.allRead
+                          ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/25 cursor-default'
+                          : 'bg-[#FB923C]/15 text-[#FB923C] hover:bg-[#FB923C]/25 border border-[#FB923C]/25 disabled:opacity-50'">
+                        <svg *ngIf="vol.allRead" xmlns="http://www.w3.org/2000/svg" class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <path d="M5 13l4 4L19 7" />
+                        </svg>
+                        <span>{{ vol.allRead ? 'Volumen leído' : 'Marcar volumen leído' }}</span>
+                      </button>
+
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        class="h-4 w-4 text-slate-400 transition-transform duration-200"
+                        [class.rotate-180]="isVolumeExpanded(vol.key)"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                      </svg>
+                    </div>
+                  </div>
+
+                  <!-- Thin Manga Progress Bar (#FB923C) -->
+                  <div class="h-1 w-full bg-white/[0.06] overflow-hidden">
+                    <div
+                      class="h-full transition-all duration-300"
+                      style="background-color: #FB923C"
+                      [style.width.%]="vol.progressPercent">
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Volume Chapters List -->
+                <div *ngIf="isVolumeExpanded(vol.key)" class="border-t border-white/5 divide-y divide-white/5 bg-[#12151C]/40">
+                  <div
+                    *ngFor="let ch of getVisibleVolumeChapters(vol); trackBy: trackByChapterId"
+                    class="flex items-center gap-2.5 sm:gap-3 px-4 py-2.5 text-xs hover:bg-white/[0.03] transition-colors">
+                    <input
+                      *ngIf="item.tracking"
+                      type="checkbox"
+                      [checked]="ch.read"
+                      [disabled]="bulkUpdatingChapters"
+                      (change)="toggleChapter(ch)"
+                      [attr.aria-label]="'Capítulo ' + formatChapterNumber(ch.chapter_number)"
+                      class="w-4 h-4 rounded border-white/20 bg-[#12151C] accent-[#FB923C] cursor-pointer shrink-0 disabled:opacity-50"
+                    >
+                    <span class="font-mono text-slate-400 min-w-[2.75rem] shrink-0 tabular-nums">
+                      #{{ formatChapterNumber(ch.chapter_number) }}
+                    </span>
+                    <div class="flex-1 min-w-0">
+                      <span
+                        class="block truncate text-slate-200"
+                        [class.line-through]="ch.read && item.tracking"
+                        [class.text-slate-500]="ch.read && item.tracking"
+                        [title]="ch.title || ('Capítulo ' + formatChapterNumber(ch.chapter_number))">
+                        {{ ch.title || ('Capítulo ' + formatChapterNumber(ch.chapter_number)) }}
+                      </span>
+                      <span *ngIf="ch.release_date" class="block sm:hidden text-[10px] text-slate-500 mt-0.5 tabular-nums">
+                        {{ formatChapterDate(ch.release_date) }}
+                      </span>
+                    </div>
+                    <span *ngIf="ch.release_date" class="hidden sm:inline text-[11px] text-slate-500 shrink-0 tabular-nums">
+                      {{ formatChapterDate(ch.release_date) }}
+                    </span>
+                    <button
+                      *ngIf="item.tracking"
+                      type="button"
+                      (click)="markChaptersUntil(ch, $event)"
+                      [disabled]="bulkUpdatingChapters"
+                      title="Marcar desde el capítulo 1 hasta este como leídos"
+                      class="px-2 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-[#FB923C] hover:bg-[#FB923C]/10 border border-transparent hover:border-[#FB923C]/25 transition-colors shrink-0 disabled:opacity-40 whitespace-nowrap">
+                      Hasta aquí
+                    </button>
+                  </div>
+
+                  <div *ngIf="hasMoreVolumeChapters(vol)" class="px-4 py-2.5 bg-[#12151C]/70 flex justify-center">
+                    <button
+                      type="button"
+                      (click)="showMoreVolumeChapters(vol.key)"
+                      class="text-xs font-medium text-[#FB923C] hover:underline">
+                      Mostrar más capítulos ({{ remainingVolumeChaptersCount(vol) }} restantes)
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -445,6 +537,79 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
                 Este manga aún no tiene capítulos listados en el catálogo. Puedes actualizar tu progreso manualmente arriba.
               </p>
             </ng-template>
+          </section>
+
+          <!-- 3B. BOOKS: Table of Contents / Chapters Checklist (only when available) -->
+          <section *ngIf="item.type === 'book' && !loadingDetails && chapters.length > 0" class="mb-7">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-[#34D399]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 10h16M4 14h10M4 18h7" />
+                </svg>
+                <h3 class="text-sm font-semibold tracking-wide text-white uppercase">Capítulos / Índice</h3>
+              </div>
+              <span class="text-xs text-slate-400 tabular-nums">
+                {{ readChaptersCount }} / {{ chapters.length }} leídos
+              </span>
+            </div>
+
+            <div class="bg-[#181C26] border border-white/5 rounded-xl overflow-hidden">
+              <!-- Thin Book Progress Bar (#34D399) -->
+              <div class="h-1 w-full bg-white/[0.06] overflow-hidden">
+                <div
+                  class="h-full transition-all duration-300"
+                  style="background-color: #34D399"
+                  [style.width.%]="bookChaptersProgressPercent">
+                </div>
+              </div>
+
+              <div class="max-h-72 overflow-y-auto divide-y divide-white/5 custom-scrollbar">
+                <div
+                  *ngFor="let ch of visibleChapters; trackBy: trackByChapterId"
+                  class="flex items-center gap-2.5 sm:gap-3 px-4 py-2.5 text-xs hover:bg-white/[0.03] transition-colors">
+                  <input
+                    *ngIf="item.tracking"
+                    type="checkbox"
+                    [checked]="ch.read"
+                    [disabled]="bulkUpdatingChapters"
+                    (change)="toggleChapter(ch)"
+                    [attr.aria-label]="'Capítulo ' + formatChapterNumber(ch.chapter_number)"
+                    class="w-4 h-4 rounded border-white/20 bg-[#12151C] accent-[#34D399] cursor-pointer shrink-0 disabled:opacity-50"
+                  >
+                  <span class="font-mono text-slate-400 min-w-[2.25rem] shrink-0 tabular-nums">
+                    #{{ formatChapterNumber(ch.chapter_number) }}
+                  </span>
+                  <span
+                    class="truncate flex-1 text-slate-200"
+                    [class.line-through]="ch.read && item.tracking"
+                    [class.text-slate-500]="ch.read && item.tracking"
+                    [title]="ch.title || ('Capítulo ' + formatChapterNumber(ch.chapter_number))">
+                    {{ ch.title || ('Capítulo ' + formatChapterNumber(ch.chapter_number)) }}
+                  </span>
+                  <span *ngIf="ch.release_date" class="hidden sm:inline text-[11px] text-slate-500 shrink-0 tabular-nums">
+                    {{ formatChapterDate(ch.release_date) }}
+                  </span>
+                  <button
+                    *ngIf="item.tracking"
+                    type="button"
+                    (click)="markChaptersUntil(ch, $event)"
+                    [disabled]="bulkUpdatingChapters"
+                    title="Marcar desde el capítulo 1 hasta este como leídos"
+                    class="px-2 py-1 rounded-md text-[11px] font-medium text-slate-400 hover:text-[#34D399] hover:bg-[#34D399]/10 border border-transparent hover:border-[#34D399]/25 transition-colors shrink-0 disabled:opacity-40 whitespace-nowrap">
+                    Hasta aquí
+                  </button>
+                </div>
+              </div>
+
+              <div *ngIf="chapters.length > visibleChaptersLimit" class="px-4 py-2.5 border-t border-white/5 bg-[#12151C]/60 flex justify-center">
+                <button
+                  type="button"
+                  (click)="showMoreChapters()"
+                  class="text-xs font-medium text-[#34D399] hover:underline">
+                  Mostrar más capítulos ({{ chapters.length - visibleChaptersLimit }} restantes)
+                </button>
+              </div>
+            </div>
           </section>
 
           <!-- 4. RELATED WORKS: Sequels, Prequels, Spin-offs & Franchise -->
@@ -674,6 +839,7 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
   `]
 })
 export class MediaDetailModalComponent {
+   private static attemptedBookSyncIds = new Set<string>();
    private _item: UniversalMediaItem | null = null;
 
    @Input()
@@ -703,6 +869,7 @@ export class MediaDetailModalComponent {
    details: any = null;
    dlcs: MediaDlc[] = [];
    chapters: MediaChapter[] = [];
+   mangaVolumeGroups: MangaVolumeGroup[] = [];
    relations: MediaRelation[] = [];
 
    loadingDetails = false;
@@ -724,6 +891,10 @@ export class MediaDetailModalComponent {
    creatingQuickList = false;
 
    visibleChaptersLimit = 100;
+   private readonly defaultVolumeChaptersLimit = 100;
+   expandedVolumeKeys = new Set<string>();
+   volumeVisibleLimits = new Map<string, number>();
+   bulkUpdatingChapters = false;
    addingRelationIds = new Set<string>();
    addedRelationIds = new Set<string>();
    updatingDlcIds = new Set<string>();
@@ -740,6 +911,7 @@ export class MediaDetailModalComponent {
       this.details = null;
       this.dlcs = [];
       this.chapters = [];
+      this.mangaVolumeGroups = [];
       this.relations = [];
       this.loadingDetails = false;
       this.isSubmitting = false;
@@ -749,6 +921,9 @@ export class MediaDetailModalComponent {
       this.backdropFailed = false;
       this.posterFailed = false;
       this.visibleChaptersLimit = 100;
+      this.expandedVolumeKeys.clear();
+      this.volumeVisibleLimits.clear();
+      this.bulkUpdatingChapters = false;
       this.addingRelationIds.clear();
       this.addedRelationIds.clear();
       this.updatingDlcIds.clear();
@@ -838,6 +1013,11 @@ export class MediaDetailModalComponent {
       return this.chapters.filter((ch) => ch.read).length;
    }
 
+   get bookChaptersProgressPercent(): number {
+      if (this.chapters.length === 0) return 0;
+      return Math.round((this.readChaptersCount / this.chapters.length) * 100);
+   }
+
    onBackdropError() {
       this.backdropFailed = true;
    }
@@ -852,6 +1032,129 @@ export class MediaDetailModalComponent {
 
    trackByChapterId(_: number, ch: MediaChapter): string {
       return ch.id;
+   }
+
+   trackByVolumeKey(_: number, vol: MangaVolumeGroup): string {
+      return vol.key;
+   }
+
+   isVolumeExpanded(key: string): boolean {
+      return this.expandedVolumeKeys.has(key);
+   }
+
+   toggleVolume(key: string) {
+      if (this.expandedVolumeKeys.has(key)) {
+         this.expandedVolumeKeys.delete(key);
+      } else {
+         this.expandedVolumeKeys.add(key);
+      }
+   }
+
+   getVisibleVolumeChapters(vol: MangaVolumeGroup): MediaChapter[] {
+      const limit = this.volumeVisibleLimits.get(vol.key) ?? this.defaultVolumeChaptersLimit;
+      return vol.chapters.slice(0, limit);
+   }
+
+   hasMoreVolumeChapters(vol: MangaVolumeGroup): boolean {
+      const limit = this.volumeVisibleLimits.get(vol.key) ?? this.defaultVolumeChaptersLimit;
+      return vol.chapters.length > limit;
+   }
+
+   remainingVolumeChaptersCount(vol: MangaVolumeGroup): number {
+      const limit = this.volumeVisibleLimits.get(vol.key) ?? this.defaultVolumeChaptersLimit;
+      return Math.max(0, vol.chapters.length - limit);
+   }
+
+   showMoreVolumeChapters(volKey: string) {
+      const current = this.volumeVisibleLimits.get(volKey) ?? this.defaultVolumeChaptersLimit;
+      this.volumeVisibleLimits.set(volKey, current + 100);
+   }
+
+   formatChapterNumber(num: number): string {
+      if (!Number.isFinite(num)) return String(num);
+      return Number.isInteger(num) ? String(num) : String(num);
+   }
+
+   formatChapterDate(dateStr: string | null | undefined): string {
+      if (!dateStr) return '';
+      const isoDateMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr);
+      const parsed = isoDateMatch
+         ? new Date(Number(isoDateMatch[1]), Number(isoDateMatch[2]) - 1, Number(isoDateMatch[3]))
+         : new Date(dateStr);
+
+      if (Number.isNaN(parsed.getTime())) return dateStr.slice(0, 10);
+      return parsed.toLocaleDateString('es-ES', {
+         day: '2-digit',
+         month: 'short',
+         year: 'numeric'
+      });
+   }
+
+   private buildMangaVolumeGroups(autoExpandInitial = false) {
+      const grouped = new Map<number | null, MediaChapter[]>();
+
+      for (const ch of this.chapters) {
+         const vol =
+            ch.volume_number !== null &&
+            ch.volume_number !== undefined &&
+            Number.isFinite(Number(ch.volume_number))
+               ? Number(ch.volume_number)
+               : null;
+         const bucket = grouped.get(vol);
+         if (bucket) {
+            bucket.push(ch);
+         } else {
+            grouped.set(vol, [ch]);
+         }
+      }
+
+      const sortedKeys = Array.from(grouped.keys()).sort((a, b) => {
+         if (a === null && b === null) return 0;
+         if (a === null) return 1;
+         if (b === null) return -1;
+         return a - b;
+      });
+
+      this.mangaVolumeGroups = sortedKeys.map((volNum) => {
+         const groupChapters = grouped.get(volNum) || [];
+         const readCount = groupChapters.filter((c) => c.read).length;
+         const totalCount = groupChapters.length;
+         return {
+            key: volNum === null ? 'vol-none' : `vol-${volNum}`,
+            volumeNumber: volNum,
+            label: volNum === null ? 'Sin volumen' : `Volumen ${volNum}`,
+            chapters: groupChapters,
+            readCount,
+            totalCount,
+            progressPercent: totalCount > 0 ? Math.round((readCount / totalCount) * 100) : 0,
+            allRead: totalCount > 0 && readCount === totalCount
+         };
+      });
+
+      if (autoExpandInitial) {
+         this.expandedVolumeKeys.clear();
+         this.volumeVisibleLimits.clear();
+         if (this.mangaVolumeGroups.length === 1) {
+            this.expandedVolumeKeys.add(this.mangaVolumeGroups[0].key);
+         } else {
+            const firstUnread = this.mangaVolumeGroups.find((g) => !g.allRead);
+            if (firstUnread) {
+               this.expandedVolumeKeys.add(firstUnread.key);
+            }
+         }
+      }
+   }
+
+   private refreshMangaVolumeGroups() {
+      if (this.item?.type !== 'manga' || this.mangaVolumeGroups.length === 0) return;
+      for (const vol of this.mangaVolumeGroups) {
+         const readCount = vol.chapters.filter((c) => c.read).length;
+         const totalCount = vol.chapters.length;
+         vol.readCount = readCount;
+         vol.totalCount = totalCount;
+         vol.progressPercent = totalCount > 0 ? Math.round((readCount / totalCount) * 100) : 0;
+         vol.allRead = totalCount > 0 && readCount === totalCount;
+      }
    }
 
    getTypeLabel(type: MediaType): string {
@@ -978,8 +1281,11 @@ export class MediaDetailModalComponent {
          this.toast.success(`${this.item.title} añadido a tu biblioteca`);
          this.statusUpdated.emit();
 
-         // Sincronizar detalle en catálogo si es show/anime/manga/game para activar checklist/DLCs
-         if (catalogId && ['show', 'anime', 'manga', 'game'].includes(this.item.type)) {
+         // Sincronizar detalle en catálogo si es show/anime/manga/book/game para activar checklist/DLCs
+         if (catalogId && ['show', 'anime', 'manga', 'book', 'game'].includes(this.item.type)) {
+            if (this.item.type === 'book') {
+               MediaDetailModalComponent.attemptedBookSyncIds.add(catalogId);
+            }
             await this.invokeCatalogSync(this.item.type, catalogId, this.item.external_id || this.item.id);
             await this.loadDetails(this.item);
          }
@@ -1022,6 +1328,9 @@ export class MediaDetailModalComponent {
       this.details = null;
       this.dlcs = [];
       this.chapters = [];
+      this.mangaVolumeGroups = [];
+      this.expandedVolumeKeys.clear();
+      this.volumeVisibleLimits.clear();
       this.relations = [];
 
       try {
@@ -1317,6 +1626,8 @@ export class MediaDetailModalComponent {
       } else if (type === 'manga') {
          payload['book_id'] = catalogId;
          payload['provider'] = 'anilist';
+      } else if (type === 'book') {
+         payload['book_id'] = catalogId;
       } else if (type === 'game') {
          payload['game_id'] = catalogId;
          payload['provider'] = 'igdb';
@@ -1469,6 +1780,7 @@ export class MediaDetailModalComponent {
          }
 
          this.chapters = mangaChapters;
+         this.buildMangaVolumeGroups(true);
          this.relations = dbRelations;
 
          return {
@@ -1483,7 +1795,49 @@ export class MediaDetailModalComponent {
          };
       }
 
-      // 4. Movies & Books (Relations + cached metadata)
+      // 4. Books (Open Library TOC chapters if available + Relations)
+      if (item.type === 'book') {
+         const { data: trackData } = await this.supabase.client
+            .from('user_media_items')
+            .select('book_id, book:catalog_books(id, external_id, provider, backdrop_url, description, total_pages, release_status, last_synced_at)')
+            .eq('id', trackingId)
+            .single();
+
+         const bookId = trackData?.book_id;
+         const bookMeta = trackData?.book as any;
+
+         let bookChapters: MediaChapter[] = [];
+         const dbRelations = await this.mediaService.getMediaRelations(extId);
+
+         if (bookId) {
+            bookChapters = await this.mediaService.getMangaChapters(bookId, userId);
+            const syncExtId = bookMeta?.external_id || extId;
+            const needsSync =
+               !MediaDetailModalComponent.attemptedBookSyncIds.has(bookId) &&
+               (!bookMeta?.last_synced_at || bookChapters.length === 0);
+
+            if (needsSync && syncExtId) {
+               MediaDetailModalComponent.attemptedBookSyncIds.add(bookId);
+               await this.invokeCatalogSync('book', bookId, syncExtId);
+               bookChapters = await this.mediaService.getMangaChapters(bookId, userId);
+            }
+         }
+
+         this.chapters = bookChapters;
+         this.relations = dbRelations;
+
+         return {
+            book_id: bookId ?? null,
+            backdrop_url: bookMeta?.backdrop_url ?? item.backdrop_url ?? null,
+            description: bookMeta?.description ?? item.description ?? null,
+            metadata: {
+               total_prog: bookMeta?.total_pages ?? item.metadata.total_prog,
+               release_status: bookMeta?.release_status ?? null
+            }
+         };
+      }
+
+      // 5. Movies (Relations + cached metadata)
       this.relations = await this.mediaService.getMediaRelations(extId);
       if (item.type === 'movie' && this.relations.length === 0) {
          const remote = await this.fetchMediaDetails('movie', extId);
@@ -1724,13 +2078,14 @@ export class MediaDetailModalComponent {
    }
 
    async toggleChapter(ch: MediaChapter) {
-      if (!this.item?.tracking) return;
+      if (!this.item?.tracking || this.bulkUpdatingChapters) return;
 
       const { data: { session } } = await this.supabase.client.auth.getSession();
       if (!session?.user) return;
 
       const newRead = !ch.read;
       ch.read = newRead;
+      this.refreshMangaVolumeGroups();
 
       const { data, error } = await this.mediaService.toggleChapterRead(
          session.user.id,
@@ -1741,16 +2096,125 @@ export class MediaDetailModalComponent {
 
       if (error) {
          ch.read = !newRead;
+         this.refreshMangaVolumeGroups();
          this.toast.error('Error al actualizar capítulo');
          return;
       }
 
       if (data?.id) ch.user_chapter_id = data.id;
 
-      const totalRead = this.readChaptersCount;
-      await this.mediaService.updateTracking(this.item.tracking.id, { progress: totalRead });
-      this.item.tracking.progress = totalRead;
-      this.statusUpdated.emit();
+      await this.syncChaptersProgress();
+   }
+
+   async markVolumeRead(vol: MangaVolumeGroup, event?: MouseEvent) {
+      if (event) event.stopPropagation();
+      if (!this.item?.tracking || this.bulkUpdatingChapters || vol.allRead) return;
+
+      const toMark = vol.chapters.filter((c) => !c.read);
+      if (toMark.length === 0) return;
+
+      const { data: { session } } = await this.supabase.client.auth.getSession();
+      if (!session?.user) {
+         this.toast.info('Por favor inicia sesión para guardar.');
+         return;
+      }
+
+      await this.bulkMarkChapters(
+         session.user.id,
+         toMark,
+         `${vol.label} marcado como leído`,
+         'Error al marcar el volumen'
+      );
+   }
+
+   async markChaptersUntil(ch: MediaChapter, event?: MouseEvent) {
+      if (event) {
+         event.preventDefault();
+         event.stopPropagation();
+      }
+      if (!this.item?.tracking || this.bulkUpdatingChapters) return;
+
+      const toMark = this.chapters.filter((c) => c.chapter_number <= ch.chapter_number && !c.read);
+      if (toMark.length === 0) return;
+
+      const { data: { session } } = await this.supabase.client.auth.getSession();
+      if (!session?.user) {
+         this.toast.info('Por favor inicia sesión para guardar.');
+         return;
+      }
+
+      await this.bulkMarkChapters(
+         session.user.id,
+         toMark,
+         `Marcados hasta el capítulo ${this.formatChapterNumber(ch.chapter_number)}`,
+         'Error al marcar capítulos'
+      );
+   }
+
+   private async bulkMarkChapters(
+      userId: string,
+      targets: MediaChapter[],
+      successMessage: string,
+      errorMessage: string
+   ) {
+      const bookId = targets[0]?.book_id;
+      if (!bookId) return;
+
+      const prevStates = targets.map((c) => ({ chapter: c, read: c.read }));
+      this.bulkUpdatingChapters = true;
+      for (const c of targets) c.read = true;
+      this.refreshMangaVolumeGroups();
+
+      try {
+         const { data, error } = await this.mediaService.markChaptersRead(
+            userId,
+            bookId,
+            targets.map((c) => c.id),
+            true
+         );
+
+         if (error) {
+            for (const prev of prevStates) prev.chapter.read = prev.read;
+            this.refreshMangaVolumeGroups();
+            this.toast.error(errorMessage);
+            return;
+         }
+
+         const rowMap = new Map<string, string>();
+         for (const row of data || []) {
+            rowMap.set(row.chapter_id, row.id);
+         }
+         for (const c of targets) {
+            const ucId = rowMap.get(c.id);
+            if (ucId) c.user_chapter_id = ucId;
+         }
+
+         await this.syncChaptersProgress();
+         this.toast.success(successMessage);
+      } finally {
+         this.bulkUpdatingChapters = false;
+      }
+   }
+
+   private computeChapterBasedProgress(): number {
+      if (this.item?.type === 'book') {
+         const totalPages = this.displayTotalProg;
+         if (totalPages && totalPages > 0 && this.chapters.length > 0) {
+            return Math.min(Math.round((this.readChaptersCount / this.chapters.length) * totalPages), totalPages);
+         }
+      }
+      return this.readChaptersCount;
+   }
+
+   private async syncChaptersProgress() {
+      if (!this.item?.tracking) return;
+
+      const nextProgress = this.computeChapterBasedProgress();
+      const { error } = await this.mediaService.updateTracking(this.item.tracking.id, { progress: nextProgress });
+      if (!error) {
+         this.item.tracking.progress = nextProgress;
+         this.statusUpdated.emit();
+      }
    }
 
    async trackRelatedItem(rel: MediaRelation) {

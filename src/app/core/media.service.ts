@@ -415,7 +415,8 @@ export class MediaService {
     }
 
     /**
-     * Obtiene los capítulos de un manga y el estado de lectura del usuario si se provee `userId`.
+     * Obtiene los capítulos de un manga o libro ordenados por `chapter_number ASC`
+     * junto con el estado de lectura del usuario si se provee `userId`.
      */
     async getMangaChapters(bookId: string, userId?: string): Promise<MediaChapter[]> {
         if (!bookId) return [];
@@ -427,9 +428,10 @@ export class MediaService {
         while (true) {
             const { data, error } = await this.supabase.client
                 .from('catalog_chapters')
-                .select('*')
+                .select('id, book_id, chapter_number, volume_number, title, release_date, external_id')
                 .eq('book_id', bookId)
                 .order('chapter_number', { ascending: true })
+                .order('id', { ascending: true })
                 .range(from, from + pageSize - 1);
 
             if (error || !data || data.length === 0) break;
@@ -464,25 +466,31 @@ export class MediaService {
             }
         }
 
-        return allChapters.map((ch) => {
-            const userState = userChapterMap.get(ch.id);
-            return {
-                id: ch.id,
-                book_id: ch.book_id,
-                chapter_number: Number(ch.chapter_number),
-                volume_number: ch.volume_number,
-                title: ch.title,
-                release_date: ch.release_date,
-                external_id: ch.external_id,
-                read: Boolean(userState?.read),
-                read_at: userState?.read_at ?? null,
-                user_chapter_id: userState?.id
-            };
-        });
+        return allChapters
+            .map((ch) => {
+                const userState = userChapterMap.get(ch.id);
+                const parsedVolume =
+                    ch.volume_number !== null && ch.volume_number !== undefined && Number.isFinite(Number(ch.volume_number))
+                        ? Number(ch.volume_number)
+                        : null;
+                return {
+                    id: ch.id,
+                    book_id: ch.book_id,
+                    chapter_number: Number(ch.chapter_number),
+                    volume_number: parsedVolume,
+                    title: ch.title ?? null,
+                    release_date: ch.release_date ?? null,
+                    external_id: ch.external_id ?? null,
+                    read: Boolean(userState?.read),
+                    read_at: userState?.read_at ?? null,
+                    user_chapter_id: userState?.id
+                };
+            })
+            .sort((a, b) => a.chapter_number - b.chapter_number);
     }
 
     /**
-     * Marca o desmarca un capítulo de manga como leído en `trackverse.user_chapters`.
+     * Marca o desmarca un capítulo como leído en `trackverse.user_chapters`.
      */
     async toggleChapterRead(userId: string, bookId: string, chapterId: string, read: boolean) {
         return await this.supabase.client
@@ -499,6 +507,50 @@ export class MediaService {
             )
             .select()
             .single();
+    }
+
+    /**
+     * Marca o desmarca en bloque múltiples capítulos (ej. volumen completo o "Hasta aquí")
+     * usando `upsert` en `trackverse.user_chapters` con conflicto `(user_id, chapter_id)`.
+     */
+    async markChaptersRead(userId: string, bookId: string, chapterIds: string[], read = true) {
+        if (!userId || !bookId || !chapterIds?.length) {
+            return { data: [] as { id: string; chapter_id: string; read: boolean; read_at: string | null }[], error: null };
+        }
+
+        const uniqueIds = Array.from(new Set(chapterIds.filter(Boolean)));
+        if (uniqueIds.length === 0) {
+            return { data: [] as { id: string; chapter_id: string; read: boolean; read_at: string | null }[], error: null };
+        }
+
+        const nowIso = read ? new Date().toISOString() : null;
+        const chunkSize = 500;
+        const syncedRows: { id: string; chapter_id: string; read: boolean; read_at: string | null }[] = [];
+
+        for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+            const chunk = uniqueIds.slice(i, i + chunkSize).map((chapterId) => ({
+                user_id: userId,
+                book_id: bookId,
+                chapter_id: chapterId,
+                read,
+                read_at: nowIso
+            }));
+
+            const { data, error } = await this.supabase.client
+                .from('user_chapters')
+                .upsert(chunk, { onConflict: 'user_id,chapter_id' })
+                .select('id, chapter_id, read, read_at');
+
+            if (error) {
+                return { data: syncedRows, error };
+            }
+
+            if (data) {
+                syncedRows.push(...data);
+            }
+        }
+
+        return { data: syncedRows, error: null };
     }
 
     /**
