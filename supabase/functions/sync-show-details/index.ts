@@ -256,8 +256,26 @@ const ANILIST_RELATION_MAP: Record<string, string> = {
   PREQUEL: "prequel",
   SIDE_STORY: "spinoff",
   SPIN_OFF: "spinoff",
+  OVA: "spinoff",
+  SPECIAL: "spinoff",
   ADAPTATION: "adaptation",
 };
+
+const ANILIST_CHAIN_ALLOWED_FORMATS = new Set([
+  "TV",
+  "TV_SHORT",
+  "ONA",
+  "MOVIE",
+]);
+const ANILIST_CHAIN_FORMAT_PRIORITY: Record<string, number> = {
+  TV: 0,
+  TV_SHORT: 1,
+  ONA: 2,
+  MOVIE: 3,
+};
+const ANILIST_CHAIN_MAX_ITEMS = 12;
+const ANILIST_CHAIN_REQUEST_TIMEOUT_MS = 4500;
+const ANILIST_CHAIN_TOTAL_BUDGET_MS = 12000;
 
 // --- Sync TMDB Show ---
 async function syncTmdbShow(
@@ -449,6 +467,7 @@ async function fetchAniListMedia(anilistId: number, type: "ANIME" | "MANGA") {
       Media(id: $id, type: $type) {
         id
         type
+        format
         status
         title { romaji english native }
         description(asHtml: false)
@@ -465,6 +484,7 @@ async function fetchAniListMedia(anilistId: number, type: "ANIME" | "MANGA") {
             node {
               id
               type
+              format
               title { romaji english native }
               coverImage { large }
               startDate { year month day }
@@ -528,6 +548,141 @@ function buildAniListRelations(
   return rows;
 }
 
+function pickNextAniListSequelId(
+  media: any,
+  visited: Set<number>,
+): number | null {
+  const candidates: Array<{ id: number; date: string; formatRank: number }> = [];
+  for (const edge of media?.relations?.edges || []) {
+    if (edge?.relationType !== "SEQUEL") continue;
+    const node = edge?.node;
+    if (!node || node.type !== "ANIME" || typeof node.id !== "number") continue;
+    if (visited.has(node.id)) continue;
+    if (!ANILIST_CHAIN_ALLOWED_FORMATS.has(node.format)) continue;
+    candidates.push({
+      id: node.id,
+      date: formatAniListDate(node.startDate) || "9999-99-99",
+      formatRank: ANILIST_CHAIN_FORMAT_PRIORITY[node.format] ?? 9,
+    });
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => {
+    const dateDiff = a.date.localeCompare(b.date);
+    if (dateDiff !== 0) return dateDiff;
+    return a.formatRank - b.formatRank;
+  });
+  return candidates[0].id;
+}
+
+async function fetchAniListAnimeChain(
+  startId: number,
+  initialMedia?: any,
+): Promise<any[]> {
+  const chainGqlQuery = `
+    query ($id: Int) {
+      Media(id: $id, type: ANIME) {
+        id
+        type
+        format
+        status
+        title { romaji english native }
+        description(asHtml: false)
+        coverImage { extraLarge large }
+        episodes
+        duration
+        startDate { year month day }
+        nextAiringEpisode { episode airingAt }
+        relations {
+          edges {
+            relationType(version: 2)
+            node {
+              id
+              type
+              format
+              title { romaji english native }
+              coverImage { large }
+              startDate { year month day }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  const fetchNode = async (id: number, timeoutMs: number): Promise<any | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ query: chainGqlQuery, variables: { id } }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        console.warn(`AniList chain fetch failed for ${id}: HTTP ${res.status}`);
+        return null;
+      }
+      const json = await res.json();
+      if (json.errors) {
+        console.warn(`AniList chain GraphQL error for ${id}:`, json.errors);
+        return null;
+      }
+      return json?.data?.Media ?? null;
+    } catch (err) {
+      console.warn(`AniList chain request aborted/failed for ${id}:`, err);
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const deadline = Date.now() + ANILIST_CHAIN_TOTAL_BUDGET_MS;
+  const visited = new Set<number>();
+  const chain: any[] = [];
+  let nextId: number | null = startId;
+
+  while (nextId !== null && chain.length < ANILIST_CHAIN_MAX_ITEMS) {
+    if (visited.has(nextId)) break;
+    visited.add(nextId);
+
+    let current: any = null;
+    if (chain.length === 0 && initialMedia && initialMedia.id === nextId) {
+      current = initialMedia;
+    } else {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
+      current = await fetchNode(
+        nextId,
+        Math.min(ANILIST_CHAIN_REQUEST_TIMEOUT_MS, remainingMs),
+      );
+    }
+
+    if (!current) break;
+    chain.push(current);
+    nextId = pickNextAniListSequelId(current, visited);
+  }
+
+  return chain
+    .map((item, idx) => ({
+      item,
+      idx,
+      date: formatAniListDate(item.startDate),
+    }))
+    .sort((a, b) => {
+      if (a.date && b.date && a.date !== b.date) {
+        return a.date.localeCompare(b.date);
+      }
+      if (a.date && !b.date) return -1;
+      if (!a.date && b.date) return 1;
+      return a.idx - b.idx;
+    })
+    .map((entry) => entry.item);
+}
+
 // --- Sync AniList Anime ---
 async function syncAniListAnime(
   supabase: any,
@@ -535,74 +690,125 @@ async function syncAniListAnime(
   externalId: string,
 ) {
   const anilistId = extractNumericId(externalId, /^(?:anime-|show-)/);
-  const media = await fetchAniListMedia(anilistId, "ANIME");
+  const baseMedia = await fetchAniListMedia(anilistId, "ANIME");
+  const fetchedChain = await fetchAniListAnimeChain(anilistId, baseMedia);
+  const chain = fetchedChain.length > 0 ? fetchedChain : [baseMedia];
 
-  const knownEpisodes = Math.min(
-    MAX_GENERATED_ITEMS,
-    media.episodes ??
-      (media.nextAiringEpisode
-        ? Math.max(0, media.nextAiringEpisode.episode - 1)
-        : 0),
+  let syncedSeasons = 0;
+  let totalEpisodes = 0;
+  let totalEpisodesSynced = 0;
+
+  for (let i = 0; i < chain.length; i++) {
+    const item = chain[i];
+    const seasonNum = i + 1;
+    const isMovie = item.format === "MOVIE";
+    const linkTitle =
+      cleanText(item.title?.english) ||
+      cleanText(item.title?.romaji) ||
+      cleanText(item.title?.native) ||
+      (isMovie ? `Película ${seasonNum}` : `Temporada ${seasonNum}`);
+    const seasonTitle = isMovie ? `Película: ${linkTitle}` : linkTitle;
+    const rawEpisodeCount = isMovie
+      ? 1
+      : (item.episodes ??
+        (item.nextAiringEpisode
+          ? Math.max(0, item.nextAiringEpisode.episode - 1)
+          : 0));
+    const episodeCount = Math.max(0, rawEpisodeCount);
+    totalEpisodes += episodeCount;
+
+    const airDate = formatAniListDate(item.startDate);
+
+    const { data: seasonRecord, error: seasonError } = await supabase
+      .from("catalog_seasons")
+      .upsert(
+        {
+          show_id: showId,
+          season_number: seasonNum,
+          title: seasonTitle,
+          overview: cleanText(item.description),
+          episode_count: episodeCount,
+          air_date: airDate,
+          poster_path: null,
+          external_id: `anilist-anime-${item.id}-s${seasonNum}`,
+        },
+        { onConflict: "show_id,season_number" },
+      )
+      .select("id")
+      .single();
+
+    if (seasonError || !seasonRecord?.id) {
+      console.error(
+        `Error creando temporada ${seasonNum} de anime (${item.id}):`,
+        seasonError,
+      );
+      continue;
+    }
+
+    syncedSeasons += 1;
+
+    const remaining = Math.max(0, MAX_GENERATED_ITEMS - totalEpisodesSynced);
+    const genCount = Math.min(episodeCount, remaining);
+    if (genCount > 0) {
+      const episodeRows = Array.from({ length: genCount }, (_, idx) => {
+        const epNum = idx + 1;
+        return {
+          show_id: showId,
+          season_id: seasonRecord.id,
+          episode_number: epNum,
+          title: isMovie ? "Película" : `Episodio ${epNum}`,
+          overview: null,
+          air_date: isMovie ? airDate : null,
+          still_path: null,
+          vote_average: null,
+          runtime: typeof item.duration === "number" ? item.duration : null,
+          external_id: `anilist-anime-${item.id}-ep-${epNum}`,
+        };
+      });
+      await upsertInChunks(
+        supabase,
+        "catalog_episodes",
+        episodeRows,
+        "season_id,episode_number",
+      );
+      totalEpisodesSynced += episodeRows.length;
+    }
+  }
+
+  if (syncedSeasons === 0) {
+    throw new Error(`No se pudo sincronizar ninguna temporada del anime ${anilistId}`);
+  }
+
+  const relationMap = new Map<string, RelationRow>();
+  const addMediaRelations = (mediaObj: any) => {
+    const sourceExtId = `anime-${mediaObj.id}`;
+    for (const rel of buildAniListRelations(mediaObj, "anime", sourceExtId)) {
+      const dedupKey = `${rel.source_external_id}::${rel.target_external_id}::${rel.relation_type}`;
+      if (!relationMap.has(dedupKey)) {
+        relationMap.set(dedupKey, rel);
+      }
+    }
+  };
+  addMediaRelations(baseMedia);
+  for (const link of chain) {
+    if (link.id !== baseMedia.id) {
+      addMediaRelations(link);
+    }
+  }
+
+  const relationsCount = await saveRelations(
+    supabase,
+    Array.from(relationMap.values()),
   );
-  const airDate = formatAniListDate(media.startDate);
-
-  const { data: seasonRecord, error: seasonError } = await supabase
-    .from("catalog_seasons")
-    .upsert(
-      {
-        show_id: showId,
-        season_number: 1,
-        title: "Temporada 1",
-        overview: cleanText(media.description),
-        episode_count: knownEpisodes,
-        air_date: airDate,
-        poster_path: null,
-        external_id: `anilist-anime-${anilistId}-s1`,
-      },
-      { onConflict: "show_id,season_number" },
-    )
-    .select("id")
-    .single();
-
-  if (seasonError || !seasonRecord?.id) {
-    throw new Error(`Error creando temporada 1 de anime: ${seasonError?.message}`);
-  }
-
-  if (knownEpisodes > 0) {
-    const episodeRows = Array.from({ length: knownEpisodes }, (_, i) => {
-      const epNum = i + 1;
-      return {
-        show_id: showId,
-        season_id: seasonRecord.id,
-        episode_number: epNum,
-        title: `Episodio ${epNum}`,
-        overview: null,
-        air_date: null,
-        still_path: null,
-        vote_average: null,
-        runtime: typeof media.duration === "number" ? media.duration : null,
-        external_id: `anilist-anime-${anilistId}-ep-${epNum}`,
-      };
-    });
-    await upsertInChunks(
-      supabase,
-      "catalog_episodes",
-      episodeRows,
-      "season_id,episode_number",
-    );
-  }
-
-  const relations = buildAniListRelations(media, "anime", `anime-${anilistId}`);
-  const relationsCount = await saveRelations(supabase, relations);
 
   const { error: updateError } = await supabase
     .from("catalog_shows")
     .update({
       provider: "anilist",
       is_anime: true,
-      total_seasons: 1,
-      total_episodes: knownEpisodes || null,
-      release_status: media.status || null,
+      total_seasons: chain.length,
+      total_episodes: totalEpisodes || null,
+      release_status: baseMedia.status || null,
       last_synced_at: new Date().toISOString(),
     })
     .eq("id", showId);
@@ -614,10 +820,12 @@ async function syncAniListAnime(
   return {
     provider: "anilist",
     kind: "anime",
-    seasons_synced: 1,
-    episodes_synced: knownEpisodes,
+    seasons_synced: syncedSeasons,
+    episodes_synced: totalEpisodesSynced,
+    total_seasons: chain.length,
+    total_episodes: totalEpisodes,
     relations_synced: relationsCount,
-    release_status: media.status || null,
+    release_status: baseMedia.status || null,
   };
 }
 

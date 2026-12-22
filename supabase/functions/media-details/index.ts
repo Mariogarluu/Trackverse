@@ -1090,8 +1090,159 @@ const ANILIST_RELATION_MAP: Record<string, RelationItem["relation_type"]> = {
   PREQUEL: "prequel",
   SIDE_STORY: "spinoff",
   SPIN_OFF: "spinoff",
+  OVA: "spinoff",
+  SPECIAL: "spinoff",
   ADAPTATION: "adaptation",
 };
+
+const ANILIST_CHAIN_ALLOWED_FORMATS = new Set([
+  "TV",
+  "TV_SHORT",
+  "ONA",
+  "MOVIE",
+]);
+const ANILIST_CHAIN_FORMAT_PRIORITY: Record<string, number> = {
+  TV: 0,
+  TV_SHORT: 1,
+  ONA: 2,
+  MOVIE: 3,
+};
+const ANILIST_CHAIN_MAX_ITEMS = 12;
+const ANILIST_CHAIN_REQUEST_TIMEOUT_MS = 4500;
+const ANILIST_CHAIN_TOTAL_BUDGET_MS = 12000;
+
+function pickNextAniListSequelId(
+  media: any,
+  visited: Set<number>,
+): number | null {
+  const candidates: Array<{ id: number; date: string; formatRank: number }> = [];
+  for (const edge of media?.relations?.edges || []) {
+    if (edge?.relationType !== "SEQUEL") continue;
+    const node = edge?.node;
+    if (!node || node.type !== "ANIME" || typeof node.id !== "number") continue;
+    if (visited.has(node.id)) continue;
+    if (!ANILIST_CHAIN_ALLOWED_FORMATS.has(node.format)) continue;
+    candidates.push({
+      id: node.id,
+      date: formatAniListDate(node.startDate) || "9999-99-99",
+      formatRank: ANILIST_CHAIN_FORMAT_PRIORITY[node.format] ?? 9,
+    });
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => {
+    const dateDiff = a.date.localeCompare(b.date);
+    if (dateDiff !== 0) return dateDiff;
+    return a.formatRank - b.formatRank;
+  });
+  return candidates[0].id;
+}
+
+async function fetchAniListAnimeChain(
+  startId: number,
+  initialMedia?: any,
+): Promise<any[]> {
+  const chainGqlQuery = `
+    query ($id: Int) {
+      Media(id: $id, type: ANIME) {
+        id
+        type
+        format
+        status
+        title { romaji english native }
+        description(asHtml: false)
+        coverImage { extraLarge large }
+        episodes
+        duration
+        startDate { year month day }
+        nextAiringEpisode { episode airingAt }
+        relations {
+          edges {
+            relationType(version: 2)
+            node {
+              id
+              type
+              format
+              startDate { year month day }
+            }
+          }
+        }
+      }
+    }
+  `;
+
+  const fetchNode = async (id: number, timeoutMs: number): Promise<any | null> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch("https://graphql.anilist.co", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ query: chainGqlQuery, variables: { id } }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        console.warn(`AniList chain fetch failed for ${id}: HTTP ${res.status}`);
+        return null;
+      }
+      const json = await res.json();
+      if (json.errors) {
+        console.warn(`AniList chain GraphQL error for ${id}:`, json.errors);
+        return null;
+      }
+      return json?.data?.Media ?? null;
+    } catch (err) {
+      console.warn(`AniList chain request aborted/failed for ${id}:`, err);
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  const deadline = Date.now() + ANILIST_CHAIN_TOTAL_BUDGET_MS;
+  const visited = new Set<number>();
+  const chain: any[] = [];
+  let nextId: number | null = startId;
+
+  while (nextId !== null && chain.length < ANILIST_CHAIN_MAX_ITEMS) {
+    if (visited.has(nextId)) break;
+    visited.add(nextId);
+
+    let current: any = null;
+    if (chain.length === 0 && initialMedia && initialMedia.id === nextId) {
+      current = initialMedia;
+    } else {
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
+      current = await fetchNode(
+        nextId,
+        Math.min(ANILIST_CHAIN_REQUEST_TIMEOUT_MS, remainingMs),
+      );
+    }
+
+    if (!current) break;
+    chain.push(current);
+    nextId = pickNextAniListSequelId(current, visited);
+  }
+
+  return chain
+    .map((item, idx) => ({
+      item,
+      idx,
+      date: formatAniListDate(item.startDate),
+    }))
+    .sort((a, b) => {
+      if (a.date && b.date && a.date !== b.date) {
+        return a.date.localeCompare(b.date);
+      }
+      if (a.date && !b.date) return -1;
+      if (!a.date && b.date) return 1;
+      return a.idx - b.idx;
+    })
+    .map((entry) => entry.item);
+}
 
 async function fetchAniListDetails(
   externalId: string,
@@ -1212,28 +1363,40 @@ async function fetchAniListDetails(
     "Sin título";
 
   if (mediaKind === "anime") {
-    const knownEpisodes =
-      m.episodes ??
-      (m.nextAiringEpisode
-        ? Math.max(0, m.nextAiringEpisode.episode - 1)
-        : null);
+    const chain = await fetchAniListAnimeChain(m.id, m);
+    const orderedChain = chain.length > 0 ? chain : [m];
 
-    const seasons: SeasonItem[] = knownEpisodes
-      ? [
-          {
-            id: `anilist-anime-${m.id}-s1`,
-            external_id: `anilist-anime-${m.id}-s1`,
-            name: "Temporada 1",
-            title: "Temporada 1",
-            overview: stripHtml(m.description),
-            season_number: 1,
-            episode_count: knownEpisodes,
-            air_date: startDate,
-            poster_path: null,
-            cover_url: m.coverImage?.large || null,
-          },
-        ]
-      : [];
+    const seasons: SeasonItem[] = orderedChain.map((item: any, idx: number) => {
+      const seasonNum = idx + 1;
+      const isMovie = item.format === "MOVIE";
+      const linkTitle =
+        cleanText(item.title?.english) ||
+        cleanText(item.title?.romaji) ||
+        cleanText(item.title?.native) ||
+        (isMovie ? `Película ${seasonNum}` : `Temporada ${seasonNum}`);
+      const seasonTitle = isMovie ? `Película: ${linkTitle}` : linkTitle;
+      const episodeCount = isMovie
+        ? 1
+        : (item.episodes ??
+          (item.nextAiringEpisode
+            ? Math.max(0, item.nextAiringEpisode.episode - 1)
+            : 0));
+
+      return {
+        id: `anilist-anime-${item.id}-s${seasonNum}`,
+        external_id: `anilist-anime-${item.id}-s${seasonNum}`,
+        name: seasonTitle,
+        title: seasonTitle,
+        overview: stripHtml(item.description),
+        season_number: seasonNum,
+        episode_count: episodeCount,
+        air_date: formatAniListDate(item.startDate),
+        poster_path: null,
+        cover_url: item.coverImage?.large || item.coverImage?.extraLarge || null,
+      };
+    });
+
+    const totalEpisodes = seasons.reduce((sum, s) => sum + s.episode_count, 0);
 
     return {
       provider: "anilist",
@@ -1245,8 +1408,10 @@ async function fetchAniListDetails(
       metadata: {
         creator: m.studios?.nodes?.[0]?.name || "Estudio de Anime",
         extra_info: year ? `${year} · Anime` : "Anime",
-        total_prog: knownEpisodes ?? 0,
-        episodes: m.episodes ?? knownEpisodes ?? null,
+        total_prog: totalEpisodes,
+        total_episodes: totalEpisodes,
+        total_seasons: seasons.length,
+        episodes: totalEpisodes,
         duration: m.duration ?? null,
         format: m.format || null,
         release_date: startDate,

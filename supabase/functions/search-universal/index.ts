@@ -834,8 +834,61 @@ function deduplicateAndSort(
     }
   }
 
-  // Pass 4: Collapse multiple seasons of the same anime/show into one entry
-  // (e.g. "Attack on Titan Season 2", "Season 3", "Final Season" -> "Attack on Titan")
+  // Pass 3.5: Filter obvious IGDB secondary editions/variants when a matching base game exists
+  const IGDB_VARIANT_CONTENT_RE =
+    /\b(?:collector'?s\s+edition|limited\s+edition|tarnished\s+edition|day\s+one\s+edition|launch\s+edition|pre-?order|soundtrack|artbook|bundle|season\s+pass)\b/i;
+  const IGDB_VARIANT_PLATFORM_RE = /\s+(?:gb|ds|gba)$/i;
+  const IGDB_VARIANT_STRIP_RE =
+    /\s*[-:–—(\[]?\s*(?:the\s+|digital\s+|original\s+|official\s+|complete\s+|ultimate\s+|deluxe\s+|special\s+)*\b(?:collector'?s\s+edition|limited\s+edition|tarnished\s+edition|day\s+one\s+edition|launch\s+edition|pre-?order|soundtrack|artbook|bundle|season\s+pass)\b.*$/i;
+
+  const isIgdbSecondaryVariant = (rawTitle: string): boolean => {
+    const trimmed = rawTitle.trim();
+    return (
+      IGDB_VARIANT_CONTENT_RE.test(trimmed) ||
+      IGDB_VARIANT_PLATFORM_RE.test(trimmed)
+    );
+  };
+
+  const extractIgdbVariantBaseKey = (rawTitle: string): string => {
+    let base = rawTitle.trim();
+    if (IGDB_VARIANT_PLATFORM_RE.test(base)) {
+      base = base.replace(IGDB_VARIANT_PLATFORM_RE, "").trim();
+    }
+    if (IGDB_VARIANT_CONTENT_RE.test(base)) {
+      base = base.replace(IGDB_VARIANT_STRIP_RE, "").trim();
+    }
+    return canonicalKey(base);
+  };
+
+  const baseIgdbKeys = new Set<string>();
+  for (const c of byTypeCanon.values()) {
+    if (
+      c.item.provider === "igdb" &&
+      c.item.type === "game" &&
+      !isIgdbSecondaryVariant(c.item.title)
+    ) {
+      const k = canonicalKey(c.item.title);
+      if (k) baseIgdbKeys.add(k);
+    }
+  }
+
+  const afterVariantFilter: InternalCandidate[] = [];
+  for (const c of byTypeCanon.values()) {
+    if (
+      c.item.provider === "igdb" &&
+      c.item.type === "game" &&
+      isIgdbSecondaryVariant(c.item.title)
+    ) {
+      const variantBase = extractIgdbVariantBaseKey(c.item.title);
+      if (variantBase && baseIgdbKeys.has(variantBase)) {
+        continue;
+      }
+    }
+    afterVariantFilter.push(c);
+  }
+
+  // Pass 4: Collapse multiple seasons of the same anime into one entry using title + altTitles
+  // (e.g. "Attack on Titan Season 2", "Season 3", or romaji "Maomao no Hitorigoto" / "The Apothecary Diaries")
   const seasonSuffixPattern =
     /\s*[-:–—]?\s*(?:(?:the\s+)?final\s+season|season\s*\d+|temporada\s*\d+|\d+(?:st|nd|rd|th)\s+season|s\d+|part\s*\d+|parte\s*\d+|cour\s*\d+|\b(?:ii|iii|iv|v)\b)\s*$/i;
 
@@ -854,51 +907,130 @@ function deduplicateAndSort(
     return { base: s, hasSeasonSuffix: stripped };
   };
 
-  const collapsedAnime = new Map<
-    string,
-    { candidate: InternalCandidate; hasSuffix: boolean; count: number }
-  >();
+  interface AnimeGroup {
+    candidate: InternalCandidate;
+    hasSuffix: boolean;
+    count: number;
+    keys: Set<string>;
+  }
+
+  const preferAnimeEntry = (
+    current: { candidate: InternalCandidate; hasSuffix: boolean },
+    incoming: { candidate: InternalCandidate; hasSuffix: boolean },
+  ): boolean => {
+    if (current.hasSuffix && !incoming.hasSuffix) return true;
+    if (!current.hasSuffix && incoming.hasSuffix) return false;
+    const cYear = current.candidate.item.metadata.year ?? 9999;
+    const iYear = incoming.candidate.item.metadata.year ?? 9999;
+    if (iYear !== cYear) return iYear < cYear;
+    return (
+      richnessScore(incoming.candidate.item) >
+      richnessScore(current.candidate.item)
+    );
+  };
+
+  const mergeAltTitles = (
+    target: InternalCandidate,
+    fallback: InternalCandidate,
+  ): void => {
+    const seen = new Set(target.altTitles.map((t) => canonicalKey(t)));
+    for (const alt of fallback.altTitles) {
+      const k = canonicalKey(alt);
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        target.altTitles.push(alt);
+      }
+    }
+  };
+
+  const animeGroups = new Map<number, AnimeGroup>();
+  const keyToGroupId = new Map<string, number>();
+  let nextGroupId = 1;
   const finalCandidates: InternalCandidate[] = [];
 
-  for (const c of byTypeCanon.values()) {
+  for (const c of afterVariantFilter) {
     if (c.item.type !== "anime" || c.isAnimeFormat) {
       finalCandidates.push(c);
       continue;
     }
 
-    const { base, hasSeasonSuffix } = stripSeasonBase(c.item.title);
-    if (!base) {
+    const primary = stripSeasonBase(c.item.title);
+    const allBaseKeys = new Set<string>();
+    if (primary.base) allBaseKeys.add(primary.base);
+    for (const alt of c.altTitles) {
+      const { base } = stripSeasonBase(alt);
+      if (base) allBaseKeys.add(base);
+    }
+
+    if (allBaseKeys.size === 0) {
       finalCandidates.push(c);
       continue;
     }
 
-    const existing = collapsedAnime.get(base);
-    if (!existing) {
-      collapsedAnime.set(base, {
+    const matchedGroupIds = new Set<number>();
+    for (const k of allBaseKeys) {
+      const gid = keyToGroupId.get(k);
+      if (gid !== undefined) matchedGroupIds.add(gid);
+    }
+
+    if (matchedGroupIds.size === 0) {
+      const gid = nextGroupId++;
+      animeGroups.set(gid, {
         candidate: c,
-        hasSuffix: hasSeasonSuffix,
+        hasSuffix: primary.hasSeasonSuffix,
         count: 1,
+        keys: new Set(allBaseKeys),
       });
+      for (const k of allBaseKeys) {
+        keyToGroupId.set(k, gid);
+      }
       continue;
     }
 
-    existing.count += 1;
-    const cYear = c.item.metadata.year ?? 9999;
-    const eYear = existing.candidate.item.metadata.year ?? 9999;
-    const preferNew =
-      (existing.hasSuffix && !hasSeasonSuffix) ||
-      (existing.hasSuffix === hasSeasonSuffix && cYear < eYear);
+    const matchedIds = Array.from(matchedGroupIds);
+    const targetId = matchedIds[0];
+    const target = animeGroups.get(targetId)!;
 
-    if (preferNew) {
-      mergeMissingFields(c.item, existing.candidate.item);
-      existing.candidate = c;
-      existing.hasSuffix = hasSeasonSuffix;
+    // Transitive merge if this entry bridges multiple previously separate groups via altTitles
+    for (let i = 1; i < matchedIds.length; i++) {
+      const otherId = matchedIds[i];
+      const other = animeGroups.get(otherId);
+      if (!other) continue;
+      target.count += other.count;
+      if (preferAnimeEntry(target, other)) {
+        mergeMissingFields(other.candidate.item, target.candidate.item);
+        mergeAltTitles(other.candidate, target.candidate);
+        target.candidate = other.candidate;
+        target.hasSuffix = other.hasSuffix;
+      } else {
+        mergeMissingFields(target.candidate.item, other.candidate.item);
+        mergeAltTitles(target.candidate, other.candidate);
+      }
+      for (const k of other.keys) {
+        target.keys.add(k);
+        keyToGroupId.set(k, targetId);
+      }
+      animeGroups.delete(otherId);
+    }
+
+    target.count += 1;
+    const incoming = { candidate: c, hasSuffix: primary.hasSeasonSuffix };
+    if (preferAnimeEntry(target, incoming)) {
+      mergeMissingFields(c.item, target.candidate.item);
+      mergeAltTitles(c, target.candidate);
+      target.candidate = c;
+      target.hasSuffix = primary.hasSeasonSuffix;
     } else {
-      mergeMissingFields(existing.candidate.item, c.item);
+      mergeMissingFields(target.candidate.item, c.item);
+      mergeAltTitles(target.candidate, c);
+    }
+    for (const k of allBaseKeys) {
+      target.keys.add(k);
+      keyToGroupId.set(k, targetId);
     }
   }
 
-  for (const group of collapsedAnime.values()) {
+  for (const group of animeGroups.values()) {
     if (group.count > 1) {
       const year = group.candidate.item.metadata.year;
       group.candidate.item.metadata.extra_info = year
