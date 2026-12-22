@@ -1,8 +1,9 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { MediaService } from '../../core/media.service';
-import { UniversalMediaItem, MediaType } from '../../models/media';
+import { UniversalMediaItem, MediaStatus, MediaType } from '../../models/media';
 import { ToastService } from '../../core/toast.service';
 import { MediaCardComponent } from '../../shared/components/media-card/media-card.component';
 import { MediaDetailModalComponent } from '../../shared/components/media-detail-modal/media-detail-modal.component';
@@ -13,7 +14,7 @@ type LibraryFilter = MediaType | 'all';
 @Component({
   selector: 'app-library',
   standalone: true,
-  imports: [CommonModule, MediaCardComponent, MediaDetailModalComponent],
+  imports: [CommonModule, FormsModule, MediaCardComponent, MediaDetailModalComponent],
   template: `
     <div class="min-h-screen bg-canvas text-ink px-5 sm:px-8 lg:px-10 py-6 pb-24">
       <div class="max-w-7xl mx-auto">
@@ -79,6 +80,94 @@ type LibraryFilter = MediaType | 'all';
               ></span>
             </button>
           </div>
+
+          <!-- Editorial Filter, Search & Sort Bar -->
+          <div class="mt-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <!-- Status Pills -->
+            <div
+              role="group"
+              aria-label="Filtrar por estado"
+              class="flex items-center gap-1.5 overflow-x-auto scrollbar-hide -mx-5 px-5 sm:mx-0 sm:px-0 py-0.5"
+            >
+              <button
+                *ngFor="let st of statuses"
+                type="button"
+                (click)="activeStatus.set(st.id)"
+                [attr.aria-pressed]="activeStatus() === st.id"
+                class="px-3 py-1.5 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 border"
+                [ngClass]="activeStatus() === st.id
+                  ? 'bg-accent/15 text-ink border-accent/45 shadow-sm'
+                  : 'bg-surface/70 text-muted hover:text-ink border-hairline hover:border-white/[0.14]'"
+              >
+                {{ st.label }}
+              </button>
+            </div>
+
+            <!-- Local Search & Sort Controls -->
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+              <div class="relative flex-1 sm:w-64">
+                <svg
+                  class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="7"/>
+                  <path d="m20 20-3.5-3.5"/>
+                </svg>
+                <input
+                  type="text"
+                  [ngModel]="searchTerm()"
+                  (ngModelChange)="searchTerm.set($event)"
+                  placeholder="Filtrar por título o creador..."
+                  aria-label="Buscar en tu biblioteca"
+                  class="w-full h-9 pl-8 pr-8 rounded-xl bg-surface border border-hairline text-xs text-ink placeholder:text-muted/70 focus:outline-none focus:border-accent/60 transition-colors"
+                >
+                <button
+                  *ngIf="searchTerm()"
+                  type="button"
+                  (click)="searchTerm.set('')"
+                  aria-label="Limpiar búsqueda"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md flex items-center justify-center text-muted hover:text-ink hover:bg-white/[0.06] transition-colors"
+                >
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 6 6 18"/>
+                    <path d="m6 6 12 12"/>
+                  </svg>
+                </button>
+              </div>
+
+              <div class="relative shrink-0">
+                <select
+                  [ngModel]="sortBy()"
+                  (ngModelChange)="sortBy.set($event)"
+                  aria-label="Ordenar biblioteca"
+                  class="w-full sm:w-auto h-9 pl-3 pr-8 rounded-xl bg-surface border border-hairline text-xs font-medium text-ink focus:outline-none focus:border-accent/60 transition-colors appearance-none cursor-pointer"
+                >
+                  <option value="recent" class="bg-[#12151C] text-ink">Recientes</option>
+                  <option value="rating" class="bg-[#12151C] text-ink">Mejor valorados</option>
+                  <option value="title" class="bg-[#12151C] text-ink">Título (A–Z)</option>
+                  <option value="progress" class="bg-[#12151C] text-ink">Progreso</option>
+                </select>
+                <svg
+                  class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-muted"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </div>
+            </div>
+          </div>
         </header>
 
         <!-- Loading Skeleton Grid -->
@@ -105,7 +194,10 @@ type LibraryFilter = MediaType | 'all';
             <app-media-card
               *ngFor="let item of filteredItems()"
               [item]="item"
+              [enableQuickActions]="true"
               (click)="onItemClick(item)"
+              (quickIncrement)="onQuickIncrement($event)"
+              (quickStatusChange)="onQuickStatusChange($event)"
             ></app-media-card>
           </div>
 
@@ -126,12 +218,23 @@ type LibraryFilter = MediaType | 'all';
             <div class="relative z-10 max-w-md p-8 sm:p-11">
               <p class="text-[11px] font-medium uppercase tracking-[0.16em] text-muted mb-2.5">Sin elementos</p>
               <h2 class="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-ink mb-2.5">
-                {{ activeType() === 'all' ? 'Tu biblioteca está vacía' : 'Sin ' + activeTypeLabel().toLowerCase() + ' guardados' }}
+                {{ hasSecondaryFilters() ? 'Sin coincidencias' : (activeType() === 'all' ? 'Tu biblioteca está vacía' : 'Sin ' + activeTypeLabel().toLowerCase() + ' guardados') }}
               </h2>
               <p class="text-sm text-muted leading-relaxed mb-6">
-                Explora el catálogo para añadir obras y seguir tu progreso desde un solo lugar.
+                {{ hasSecondaryFilters()
+                  ? 'Prueba a cambiar el estado seleccionado o el texto de búsqueda para ver más obras.'
+                  : 'Explora el catálogo para añadir obras y seguir tu progreso desde un solo lugar.' }}
               </p>
               <button
+                *ngIf="hasSecondaryFilters()"
+                type="button"
+                (click)="resetFilters()"
+                class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-elevated hover:bg-white/[0.08] border border-hairline text-ink text-sm font-semibold transition-colors mr-2.5"
+              >
+                <span>Limpiar filtros</span>
+              </button>
+              <button
+                *ngIf="!hasSecondaryFilters()"
                 type="button"
                 (click)="goToSearch()"
                 class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold transition-colors shadow-[0_10px_28px_-8px_rgba(99,102,241,0.75)]"
@@ -166,18 +269,77 @@ export class LibraryComponent implements OnInit {
     { id: 'manga', label: 'Manga' },
   ];
 
+  statuses: { id: MediaStatus | 'all'; label: string }[] = [
+    { id: 'all', label: 'Todos' },
+    { id: 'watching', label: 'En curso' },
+    { id: 'pending', label: 'Pendientes' },
+    { id: 'completed', label: 'Completados' },
+    { id: 'dropped', label: 'Abandonados' },
+  ];
+
   skeletonItems = Array.from({ length: 12 }, (_, i) => i);
 
   activeType = signal<LibraryFilter>('all');
+  activeStatus = signal<MediaStatus | 'all'>('all');
+  searchTerm = signal('');
+  sortBy = signal<'recent' | 'rating' | 'title' | 'progress'>('recent');
   items = signal<UniversalMediaItem[]>([]);
   loading = signal(true);
   loadingStatusText = signal('');
   selectedItem = signal<UniversalMediaItem | null>(null);
 
+  hasSecondaryFilters = computed(() =>
+    this.activeStatus() !== 'all' || this.searchTerm().trim().length > 0
+  );
+
   filteredItems = computed(() => {
     const type = this.activeType();
-    const all = this.items();
-    return type === 'all' ? all : all.filter(i => i.type === type);
+    const status = this.activeStatus();
+    const query = this.searchTerm().trim().toLowerCase();
+    const sort = this.sortBy();
+
+    let list = this.items();
+
+    if (type !== 'all') {
+      list = list.filter(i => i.type === type);
+    }
+
+    if (status !== 'all') {
+      list = list.filter(i => i.tracking?.status === status);
+    }
+
+    if (query) {
+      list = list.filter(i =>
+        i.title.toLowerCase().includes(query) ||
+        (i.metadata?.creator?.toLowerCase().includes(query) ?? false)
+      );
+    }
+
+    return [...list].sort((a, b) => {
+      switch (sort) {
+        case 'rating': {
+          const rA = a.tracking?.rating ?? -1;
+          const rB = b.tracking?.rating ?? -1;
+          if (rB !== rA) return rB - rA;
+          return a.title.localeCompare(b.title, 'es', { sensitivity: 'base' });
+        }
+        case 'title':
+          return a.title.localeCompare(b.title, 'es', { sensitivity: 'base' });
+        case 'progress': {
+          const pA = this.mediaService.calculateProgressPercentage(a);
+          const pB = this.mediaService.calculateProgressPercentage(b);
+          if (pB !== pA) return pB - pA;
+          return a.title.localeCompare(b.title, 'es', { sensitivity: 'base' });
+        }
+        case 'recent':
+        default: {
+          const tA = a.tracking?.updated_at ? new Date(a.tracking.updated_at).getTime() : 0;
+          const tB = b.tracking?.updated_at ? new Date(b.tracking.updated_at).getTime() : 0;
+          if (tB !== tA) return tB - tA;
+          return a.title.localeCompare(b.title, 'es', { sensitivity: 'base' });
+        }
+      }
+    });
   });
 
   activeTypeLabel = computed(() => {
@@ -216,6 +378,106 @@ export class LibraryComponent implements OnInit {
 
   onItemClick(item: UniversalMediaItem) {
     this.selectedItem.set(item);
+  }
+
+  resetFilters() {
+    this.activeStatus.set('all');
+    this.searchTerm.set('');
+  }
+
+  async onQuickIncrement(item: UniversalMediaItem) {
+    if (!item.tracking || item.type === 'movie') return;
+
+    const previousItems = this.items();
+    const currentProgress = Number(item.tracking.progress) || 0;
+    const total = item.metadata?.total_prog;
+    const rawNext = Math.round((currentProgress + 1) * 100) / 100;
+    const nextProgress = total && total > 0 ? Math.min(rawNext, total) : rawNext;
+    const nowIso = new Date().toISOString();
+
+    this.items.update(list =>
+      list.map(i =>
+        i.id === item.id && i.tracking
+          ? {
+              ...i,
+              tracking: {
+                ...i.tracking,
+                progress: nextProgress,
+                updated_at: nowIso
+              }
+            }
+          : i
+      )
+    );
+
+    try {
+      const { progress, error } = await this.mediaService.incrementProgress(item);
+      if (error) throw error;
+
+      this.items.update(list =>
+        list.map(i =>
+          i.id === item.id && i.tracking
+            ? {
+                ...i,
+                tracking: {
+                  ...i.tracking,
+                  progress
+                }
+              }
+            : i
+        )
+      );
+
+      this.toast.success(
+        `Progreso actualizado (${progress}${total && total > 0 ? ' / ' + total : ''})`
+      );
+    } catch (e) {
+      console.error('Error al incrementar progreso:', e);
+      this.items.set(previousItems);
+      this.toast.error('No se pudo actualizar el progreso.');
+    }
+  }
+
+  async onQuickStatusChange(event: { item: UniversalMediaItem; status: MediaStatus }) {
+    const { item, status } = event;
+    if (!item.tracking || item.tracking.status === status) return;
+
+    const previousItems = this.items();
+    const nowIso = new Date().toISOString();
+
+    this.items.update(list =>
+      list.map(i =>
+        i.id === item.id && i.tracking
+          ? {
+              ...i,
+              tracking: {
+                ...i.tracking,
+                status,
+                updated_at: nowIso
+              }
+            }
+          : i
+      )
+    );
+
+    try {
+      const { error } = await this.mediaService.updateTracking(item.tracking.id, { status });
+      if (error) throw error;
+      this.toast.success(`Estado actualizado a ${this.getStatusLabel(status)}`);
+    } catch (e) {
+      console.error('Error al cambiar estado:', e);
+      this.items.set(previousItems);
+      this.toast.error('No se pudo actualizar el estado.');
+    }
+  }
+
+  private getStatusLabel(status: MediaStatus): string {
+    switch (status) {
+      case 'watching': return 'En curso';
+      case 'pending': return 'Pendiente';
+      case 'completed': return 'Completado';
+      case 'dropped': return 'Abandonado';
+    }
   }
 
   goToSearch() {

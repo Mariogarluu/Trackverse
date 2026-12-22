@@ -552,6 +552,7 @@ type TrackverseSchema = {
                 status: TrackverseMediaStatus
                 progress: number
                 rating: number | null
+                notes: string | null
                 updated_at: string
             }
             Insert: {
@@ -564,6 +565,7 @@ type TrackverseSchema = {
                 status?: TrackverseMediaStatus
                 progress?: number
                 rating?: number | null
+                notes?: string | null
                 updated_at?: string
             }
             Update: {
@@ -576,6 +578,7 @@ type TrackverseSchema = {
                 status?: TrackverseMediaStatus
                 progress?: number
                 rating?: number | null
+                notes?: string | null
                 updated_at?: string
             }
             Relationships: [

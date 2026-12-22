@@ -56,17 +56,40 @@ export class MediaService {
     }
 
     /**
-     * Actualiza el estado, calificación o progreso de un ítem.
+     * Actualiza el estado, calificación, progreso o notas de un ítem.
      */
     async updateTracking(itemId: string, updates: {
         status?: MediaStatus;
         progress?: number;
         rating?: number | null;
+        notes?: string | null;
     }) {
         return await this.supabase.client
             .from('user_media_items')
             .update(updates)
             .eq('id', itemId);
+    }
+
+    /**
+     * Incrementa en +1 el progreso de un ítem seguido (con tope en `total_prog` si es > 0)
+     * sin modificar el estado automáticamente.
+     */
+    async incrementProgress(item: UniversalMediaItem): Promise<{ progress: number; error: any }> {
+        if (!item.tracking?.id) {
+            return { progress: item.tracking?.progress ?? 0, error: new Error('Item is not tracked') };
+        }
+
+        const current = Number(item.tracking.progress) || 0;
+        const total = item.metadata?.total_prog;
+        const rawNext = Math.round((current + 1) * 100) / 100;
+        const next = total && total > 0 ? Math.min(rawNext, total) : rawNext;
+
+        const { error } = await this.updateTracking(item.tracking.id, { progress: next });
+        if (!error) {
+            item.tracking.progress = next;
+        }
+
+        return { progress: error ? current : next, error };
     }
 
     /**
@@ -626,7 +649,9 @@ export class MediaService {
             tracking: {
                 status: dbItem.status,
                 progress: Number(dbItem.progress) || 0,
-                rating: dbItem.rating,
+                rating: dbItem.rating !== null && dbItem.rating !== undefined ? Number(dbItem.rating) : null,
+                notes: dbItem.notes ?? null,
+                updated_at: dbItem.updated_at ?? null,
                 id: dbItem.id
             }
         };

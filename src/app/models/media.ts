@@ -107,6 +107,8 @@ export interface UniversalMediaItem {
         status: MediaStatus;
         progress: number;
         rating: number | null;
+        notes?: string | null;
+        updated_at?: string | null;
         id: string; // user_media_item id
     } | null;
 }

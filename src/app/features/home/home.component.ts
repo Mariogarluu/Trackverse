@@ -4,7 +4,8 @@ import { Router } from '@angular/router';
 import { RecommendationService } from './services/recommendation.service';
 import { SupabaseService } from '../../core/supabase.service';
 import { MediaService } from '../../core/media.service';
-import { MediaType, UniversalMediaItem, UserNotification } from '../../models/media';
+import { ToastService } from '../../core/toast.service';
+import { MediaStatus, MediaType, UniversalMediaItem, UserNotification } from '../../models/media';
 import { MediaCardComponent } from '../../shared/components/media-card/media-card.component';
 import { MediaDetailModalComponent } from '../../shared/components/media-detail-modal/media-detail-modal.component';
 
@@ -794,7 +795,13 @@ interface UniverseCategory {
                 </div>
                 <div class="flex overflow-x-auto gap-4 pt-2 pb-4 -mx-5 px-5 sm:mx-0 sm:px-0 scrollbar-hide snap-x">
                   <div *ngFor="let item of watching()" class="snap-start shrink-0 w-[148px] sm:w-[168px] md:w-[184px]">
-                    <app-media-card [item]="item" (click)="onItemClick(item)"></app-media-card>
+                    <app-media-card
+                      [item]="item"
+                      [enableQuickActions]="true"
+                      (click)="onItemClick(item)"
+                      (quickIncrement)="onQuickIncrement($event)"
+                      (quickStatusChange)="onQuickStatusChange($event)"
+                    ></app-media-card>
                   </div>
                 </div>
               </section>
@@ -814,7 +821,13 @@ interface UniverseCategory {
                 </div>
                 <div class="flex overflow-x-auto gap-4 pt-2 pb-4 -mx-5 px-5 sm:mx-0 sm:px-0 scrollbar-hide snap-x">
                   <div *ngFor="let item of pending()" class="snap-start shrink-0 w-[148px] sm:w-[168px] md:w-[184px]">
-                    <app-media-card [item]="item" (click)="onItemClick(item)"></app-media-card>
+                    <app-media-card
+                      [item]="item"
+                      [enableQuickActions]="true"
+                      (click)="onItemClick(item)"
+                      (quickIncrement)="onQuickIncrement($event)"
+                      (quickStatusChange)="onQuickStatusChange($event)"
+                    ></app-media-card>
                   </div>
                 </div>
               </section>
@@ -835,7 +848,13 @@ interface UniverseCategory {
                 </div>
                 <div class="flex overflow-x-auto gap-4 pt-2 pb-4 -mx-5 px-5 sm:mx-0 sm:px-0 scrollbar-hide snap-x">
                   <div *ngFor="let item of completed()" class="snap-start shrink-0 w-[148px] sm:w-[168px] md:w-[184px]">
-                    <app-media-card [item]="item" (click)="onItemClick(item)"></app-media-card>
+                    <app-media-card
+                      [item]="item"
+                      [enableQuickActions]="true"
+                      (click)="onItemClick(item)"
+                      (quickIncrement)="onQuickIncrement($event)"
+                      (quickStatusChange)="onQuickStatusChange($event)"
+                    ></app-media-card>
                   </div>
                 </div>
               </section>
@@ -852,6 +871,7 @@ export class HomeComponent implements OnInit {
   recService = inject(RecommendationService);
   mediaService = inject(MediaService);
   supabase = inject(SupabaseService);
+  toast = inject(ToastService);
   router = inject(Router);
 
   private currentUserId = '';
@@ -994,9 +1014,7 @@ export class HomeComponent implements OnInit {
         ]);
 
         loadedLibrary = library;
-        this.watching.set(library.filter(i => i.tracking?.status === 'watching'));
-        this.pending.set(library.filter(i => i.tracking?.status === 'pending'));
-        this.completed.set(library.filter(i => i.tracking?.status === 'completed' || i.tracking?.status === 'dropped'));
+        this.applyLibraryBuckets(library);
       } catch (e) {
         console.error('Error loading library', e);
       }
@@ -1168,6 +1186,114 @@ export class HomeComponent implements OnInit {
 
   onItemClick(item: UniversalMediaItem) {
     this.selectedItem.set(item);
+  }
+
+  async onQuickIncrement(item: UniversalMediaItem) {
+    if (!item.tracking || item.type === 'movie') return;
+
+    const prevWatching = this.watching();
+    const prevPending = this.pending();
+    const prevCompleted = this.completed();
+
+    const currentProgress = Number(item.tracking.progress) || 0;
+    const total = item.metadata?.total_prog;
+    const rawNext = Math.round((currentProgress + 1) * 100) / 100;
+    const nextProgress = total && total > 0 ? Math.min(rawNext, total) : rawNext;
+    const nowIso = new Date().toISOString();
+
+    const updatedAll = this.allLibraryItems().map(i =>
+      i.id === item.id && i.tracking
+        ? {
+            ...i,
+            tracking: {
+              ...i.tracking,
+              progress: nextProgress,
+              updated_at: nowIso
+            }
+          }
+        : i
+    );
+    this.applyLibraryBuckets(updatedAll);
+
+    try {
+      const { progress, error } = await this.mediaService.incrementProgress(item);
+      if (error) throw error;
+
+      this.toast.success(
+        `Progreso actualizado (${progress}${total && total > 0 ? ' / ' + total : ''})`
+      );
+
+      await this.reloadLibrarySilently();
+    } catch (e) {
+      console.error('Error al incrementar progreso:', e);
+      this.watching.set(prevWatching);
+      this.pending.set(prevPending);
+      this.completed.set(prevCompleted);
+      this.toast.error('No se pudo actualizar el progreso.');
+    }
+  }
+
+  async onQuickStatusChange(event: { item: UniversalMediaItem; status: MediaStatus }) {
+    const { item, status } = event;
+    if (!item.tracking || item.tracking.status === status) return;
+
+    const prevWatching = this.watching();
+    const prevPending = this.pending();
+    const prevCompleted = this.completed();
+    const nowIso = new Date().toISOString();
+
+    const updatedAll = this.allLibraryItems().map(i =>
+      i.id === item.id && i.tracking
+        ? {
+            ...i,
+            tracking: {
+              ...i.tracking,
+              status,
+              updated_at: nowIso
+            }
+          }
+        : i
+    );
+    this.applyLibraryBuckets(updatedAll);
+
+    try {
+      const { error } = await this.mediaService.updateTracking(item.tracking.id, { status });
+      if (error) throw error;
+
+      this.toast.success(`Estado actualizado a ${this.getStatusLabel(status)}`);
+      await this.reloadLibrarySilently();
+    } catch (e) {
+      console.error('Error al cambiar estado:', e);
+      this.watching.set(prevWatching);
+      this.pending.set(prevPending);
+      this.completed.set(prevCompleted);
+      this.toast.error('No se pudo actualizar el estado.');
+    }
+  }
+
+  private applyLibraryBuckets(library: UniversalMediaItem[]) {
+    this.watching.set(library.filter(i => i.tracking?.status === 'watching'));
+    this.pending.set(library.filter(i => i.tracking?.status === 'pending'));
+    this.completed.set(library.filter(i => i.tracking?.status === 'completed' || i.tracking?.status === 'dropped'));
+  }
+
+  private async reloadLibrarySilently() {
+    if (!this.currentUserId) return;
+    try {
+      const library = await this.mediaService.getLibrary(this.currentUserId);
+      this.applyLibraryBuckets(library);
+    } catch (e) {
+      console.error('Error refreshing library carousels', e);
+    }
+  }
+
+  private getStatusLabel(status: MediaStatus): string {
+    switch (status) {
+      case 'watching': return 'En curso';
+      case 'pending': return 'Pendiente';
+      case 'completed': return 'Completado';
+      case 'dropped': return 'Abandonado';
+    }
   }
 
   goToSearch() {

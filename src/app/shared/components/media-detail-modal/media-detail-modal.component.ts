@@ -1,5 +1,6 @@
 import { Component, Input, Output, EventEmitter, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import {
    DlcStatus,
    DlcType,
@@ -14,11 +15,12 @@ import {
 import { MediaService } from '../../../core/media.service';
 import { ToastService } from '../../../core/toast.service';
 import { SupabaseService } from '../../../core/supabase.service';
+import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
 
 @Component({
    selector: 'app-media-detail-modal',
    standalone: true,
-   imports: [CommonModule],
+   imports: [CommonModule, FormsModule, RatingStarsComponent],
    template: `
     <div *ngIf="item" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
 
@@ -214,6 +216,41 @@ import { SupabaseService } from '../../../core/supabase.service';
               <span class="text-xs text-slate-400">Añade esta obra a tu biblioteca para registrar progreso y puntuación.</span>
             </div>
           </div>
+
+          <!-- Personal Rating & Editorial Note -->
+          <section *ngIf="item.tracking" class="mb-7 p-4 sm:p-5 rounded-xl bg-[#181C26] border border-white/5">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+              <div>
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Tu valoración y nota</h3>
+                <p class="text-[11px] text-slate-500 mt-0.5">Puntúa de 0.5 a 5 estrellas o guarda una nota personal.</p>
+              </div>
+              <app-rating-stars
+                [value]="item.tracking.rating"
+                (valueChange)="onRatingChange($event)">
+              </app-rating-stars>
+            </div>
+
+            <div class="space-y-3">
+              <textarea
+                [(ngModel)]="noteDraft"
+                [disabled]="savingNote"
+                rows="3"
+                aria-label="Nota personal"
+                placeholder="Escribe tus impresiones, dónde lo dejaste o algún recordatorio..."
+                class="w-full bg-[#12151C] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-primary resize-y min-h-[84px] disabled:opacity-60"></textarea>
+
+              <div class="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  (click)="saveNote()"
+                  [disabled]="!hasNoteChanged || savingNote"
+                  class="px-4 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 bg-primary hover:bg-primary-dark text-white disabled:opacity-40 disabled:cursor-not-allowed">
+                  <span *ngIf="savingNote" class="animate-spin h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full"></span>
+                  <span>{{ savingNote ? 'Guardando...' : 'Guardar nota' }}</span>
+                </button>
+              </div>
+            </div>
+          </section>
 
           <!-- Loading Details Indicator -->
           <div *ngIf="loadingDetails" class="flex items-center gap-3 py-4 text-sm text-slate-400">
@@ -497,6 +534,7 @@ export class MediaDetailModalComponent {
       this.resetState();
 
       if (value) {
+         this.noteDraft = value.tracking?.notes ?? '';
          this.loadDetails(value);
       }
    }
@@ -519,6 +557,8 @@ export class MediaDetailModalComponent {
 
    loadingDetails = false;
    isSubmitting = false;
+   savingNote = false;
+   noteDraft = '';
    showDeleteConfirm = false;
    backdropFailed = false;
    posterFailed = false;
@@ -541,6 +581,8 @@ export class MediaDetailModalComponent {
       this.relations = [];
       this.loadingDetails = false;
       this.isSubmitting = false;
+      this.savingNote = false;
+      this.noteDraft = '';
       this.showDeleteConfirm = false;
       this.backdropFailed = false;
       this.posterFailed = false;
@@ -583,6 +625,11 @@ export class MediaDetailModalComponent {
       if (this.item.type === 'show' || this.item.type === 'anime') return false;
       if (this.item.type === 'manga' && this.chapters.length > 0) return false;
       return true;
+   }
+
+   get hasNoteChanged(): boolean {
+      const saved = (this.item?.tracking?.notes ?? '').trim();
+      return this.noteDraft.trim() !== saved;
    }
 
    get visibleChapters(): MediaChapter[] {
@@ -727,8 +774,10 @@ export class MediaDetailModalComponent {
             id: trackingId,
             status: 'pending',
             progress: 0,
-            rating: null
+            rating: null,
+            notes: null
          };
+         this.noteDraft = '';
 
          this.toast.success(`${this.item.title} añadido a tu biblioteca`);
          this.statusUpdated.emit();
@@ -1342,6 +1391,47 @@ export class MediaDetailModalComponent {
          this.toast.error('No se pudo añadir la obra relacionada');
       } finally {
          this.addingRelationIds.delete(rel.external_id);
+      }
+   }
+
+   async onRatingChange(rating: number | null) {
+      if (!this.item?.tracking) return;
+
+      const tracking = this.item.tracking;
+      const prevRating = tracking.rating ?? null;
+      tracking.rating = rating;
+
+      const { error } = await this.mediaService.updateTracking(tracking.id, { rating });
+      if (error) {
+         tracking.rating = prevRating;
+         this.toast.error('Error al guardar la valoración');
+         return;
+      }
+
+      this.statusUpdated.emit();
+      this.toast.success(rating ? `Valoración guardada (${rating} / 5)` : 'Valoración eliminada');
+   }
+
+   async saveNote() {
+      if (!this.item?.tracking || this.savingNote || !this.hasNoteChanged) return;
+
+      const tracking = this.item.tracking;
+      const nextNote = this.noteDraft.trim() || null;
+      this.savingNote = true;
+
+      try {
+         const { error } = await this.mediaService.updateTracking(tracking.id, { notes: nextNote });
+         if (error) throw error;
+
+         tracking.notes = nextNote;
+         this.noteDraft = nextNote ?? '';
+         this.statusUpdated.emit();
+         this.toast.success(nextNote ? 'Nota guardada' : 'Nota eliminada');
+      } catch (e) {
+         console.error('Error al guardar la nota:', e);
+         this.toast.error('Error al guardar la nota');
+      } finally {
+         this.savingNote = false;
       }
    }
 
