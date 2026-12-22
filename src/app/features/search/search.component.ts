@@ -566,7 +566,9 @@ export class SearchComponent implements OnInit {
       });
 
       if (error) throw error;
-      this.results.set(Array.isArray(data) ? data : []);
+      const rawResults: UniversalMediaItem[] = Array.isArray(data) ? data : [];
+      const enriched = await this.enrichResultsWithLibrary(rawResults);
+      this.results.set(enriched);
     } catch (e) {
       console.error('Search failed', e);
       this.toast.error('Error al buscar en el catálogo.');
@@ -577,12 +579,91 @@ export class SearchComponent implements OnInit {
   }
 
   onItemClick(item: UniversalMediaItem) {
-    this.selectedItem.set(item);
+    this.selectedItem.set({
+      ...item,
+      external_id: item.external_id || item.id
+    });
   }
 
-  onStatusUpdated() {
+  async onStatusUpdated() {
+    const currentResults = this.results();
+    if (currentResults.length > 0) {
+      const enriched = await this.enrichResultsWithLibrary(currentResults);
+      this.results.set(enriched);
+
+      const currentSelected = this.selectedItem();
+      if (currentSelected) {
+        const selectedExtId = currentSelected.external_id || currentSelected.id;
+        currentSelected.external_id = selectedExtId;
+      }
+      return;
+    }
+
     if (this.query.trim()) {
-      this.search();
+      await this.search();
+    }
+  }
+
+  /**
+   * Cruza los resultados de búsqueda con la biblioteca real del usuario para
+   * adjuntar el estado de tracking y preservar `external_id` para `media-details`.
+   */
+  private async enrichResultsWithLibrary(items: UniversalMediaItem[]): Promise<UniversalMediaItem[]> {
+    if (items.length === 0) return items;
+
+    try {
+      const { data: { session } } = await this.supabase.client.auth.getSession();
+      if (!session?.user) {
+        return items.map(item => ({
+          ...item,
+          external_id: item.external_id || item.id
+        }));
+      }
+
+      const library = await this.mediaService.getLibrary(session.user.id);
+      const byTypeAndExtId = new Map<string, UniversalMediaItem>();
+      const byTypeAndTitle = new Map<string, UniversalMediaItem>();
+
+      for (const tracked of library) {
+        const trackedExtId = tracked.external_id != null ? String(tracked.external_id).trim() : '';
+        if (trackedExtId) {
+          byTypeAndExtId.set(`${tracked.type}:${trackedExtId}`, tracked);
+        }
+        const normalizedTitle = tracked.title?.trim().toLowerCase();
+        if (normalizedTitle) {
+          byTypeAndTitle.set(`${tracked.type}:${normalizedTitle}`, tracked);
+        }
+      }
+
+      return items.map(item => {
+        const externalId = String(item.external_id || item.id || '').trim();
+        const normalizedTitle = (item.title || '').trim().toLowerCase();
+        const matched =
+          (externalId ? byTypeAndExtId.get(`${item.type}:${externalId}`) : undefined) ||
+          (normalizedTitle ? byTypeAndTitle.get(`${item.type}:${normalizedTitle}`) : undefined);
+
+        if (matched?.tracking) {
+          return {
+            ...item,
+            id: matched.tracking.id || matched.id || item.id,
+            external_id: externalId || matched.external_id || item.id,
+            tracking: { ...matched.tracking }
+          };
+        }
+
+        return {
+          ...item,
+          id: externalId || item.id,
+          external_id: externalId || item.id,
+          tracking: null
+        };
+      });
+    } catch (e) {
+      console.error('Failed to enrich search results with user library', e);
+      return items.map(item => ({
+        ...item,
+        external_id: item.external_id || item.id
+      }));
     }
   }
 }

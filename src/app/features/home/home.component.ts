@@ -351,7 +351,7 @@ interface UniverseCategory {
                     {{ hero.title }}
                   </h2>
 
-                  <p class="text-sm sm:text-[15px] text-ink/80 leading-relaxed line-clamp-2 mb-6 max-w-xl">
+                  <p class="text-sm sm:text-[15px] text-ink/80 leading-relaxed line-clamp-3 mb-6 max-w-xl">
                     {{ hero.description || getHeroFallbackMeta(hero) }}
                   </p>
 
@@ -656,8 +656,8 @@ interface UniverseCategory {
                     </div>
 
                     <span
-                      *ngIf="getCategoryCount(cat.id) > 0"
-                      class="px-1.5 py-0.5 rounded-md text-[10px] font-display font-semibold tabular-nums bg-black/[0.35] border border-white/[0.1] text-ink/90"
+                      class="px-1.5 py-0.5 rounded-md text-[10px] font-display font-semibold tabular-nums bg-black/[0.35] border border-white/[0.1]"
+                      [ngClass]="getCategoryCount(cat.id) > 0 ? 'text-ink/90' : 'text-muted/70'"
                     >
                       {{ getCategoryCount(cat.id) }}
                     </span>
@@ -1046,26 +1046,36 @@ export class HomeComponent implements OnInit {
         const data = (res.value as any)?.data;
         const error = (res.value as any)?.error;
         if (error || !Array.isArray(data)) return [];
-        return data as UniversalMediaItem[];
+        return (data as UniversalMediaItem[])
+          .filter(item => !this.isExcludedDiscoveryTitle(item.title))
+          .sort((a, b) => Number(Boolean(b.cover_url)) - Number(Boolean(a.cover_url)));
       });
 
       const seen = new Set<string>();
-      const interleaved: UniversalMediaItem[] = [];
+      const withCover: UniversalMediaItem[] = [];
+      const withoutCover: UniversalMediaItem[] = [];
       const maxLen = Math.max(...buckets.map(b => b.length), 0);
 
-      for (let i = 0; i < maxLen && interleaved.length < 12; i++) {
+      for (let i = 0; i < maxLen && withCover.length < 12; i++) {
         for (const bucket of buckets) {
           const item = bucket[i];
           if (!item) continue;
           const key = `${item.type}:${item.external_id || item.id}`;
           const titleKey = (item.title || '').trim().toLowerCase();
           if (seen.has(key) || existingKeys.has(key) || existingTitles.has(titleKey)) continue;
-          if (!item.cover_url) continue;
           seen.add(key);
-          interleaved.push(item);
-          if (interleaved.length >= 12) break;
+          if (item.cover_url) {
+            withCover.push(item);
+          } else {
+            withoutCover.push(item);
+          }
+          if (withCover.length >= 12) break;
         }
       }
+
+      const interleaved = withCover.length >= 12
+        ? withCover
+        : [...withCover, ...withoutCover].slice(0, 12);
 
       this.discoveryItems.set(interleaved);
     } catch (e) {
@@ -1073,6 +1083,24 @@ export class HomeComponent implements OnInit {
     } finally {
       this.discoveryLoading.set(false);
     }
+  }
+
+  private isExcludedDiscoveryTitle(title: string): boolean {
+    const trimmed = (title || '').trim();
+    if (!trimmed || trimmed.endsWith('!')) return true;
+    const blockedTerms = [
+      "collector's edition",
+      'tarnished edition',
+      'gb',
+      'mobile',
+      'demo',
+      'soundtrack',
+      'artbook',
+    ];
+    return blockedTerms.some(term => {
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      return new RegExp(`\\b${escaped}\\b`, 'i').test(trimmed);
+    });
   }
 
   async loadNotifications(userId: string) {

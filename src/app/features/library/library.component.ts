@@ -31,7 +31,8 @@ type LibraryFilter = MediaType | 'all';
           <div class="flex items-end justify-between gap-4 mb-6">
             <div>
               <h1 class="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-ink">Biblioteca</h1>
-              <p class="text-xs text-muted mt-1 tabular-nums">
+              <div *ngIf="loading()" class="h-4 w-20 rounded skeleton-block mt-1.5" aria-hidden="true"></div>
+              <p *ngIf="!loading()" class="text-xs text-muted mt-1 tabular-nums">
                 {{ filteredItems().length }} {{ filteredItems().length === 1 ? 'obra' : 'obras' }}
                 <ng-container *ngIf="activeType() !== 'all'"> en {{ activeTypeLabel() }}</ng-container>
               </p>
@@ -86,7 +87,7 @@ type LibraryFilter = MediaType | 'all';
           aria-busy="true"
           inert
           aria-hidden="true"
-          class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-4 gap-y-6"
+          class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-5"
         >
           <div *ngFor="let s of skeletonItems" class="space-y-2.5">
             <div class="aspect-[2/3] w-full rounded-xl skeleton-block"></div>
@@ -99,7 +100,7 @@ type LibraryFilter = MediaType | 'all';
         <ng-container *ngIf="!loading()">
           <div
             *ngIf="filteredItems().length > 0"
-            class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-4 gap-y-6 animate-fade-in"
+            class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-5 animate-fade-in"
           >
             <app-media-card
               *ngFor="let item of filteredItems()"
@@ -133,7 +134,7 @@ type LibraryFilter = MediaType | 'all';
               <button
                 type="button"
                 (click)="goToSearch()"
-                class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-medium transition-colors"
+                class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold transition-colors shadow-[0_10px_28px_-8px_rgba(99,102,241,0.75)]"
               >
                 <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <circle cx="11" cy="11" r="7"/>

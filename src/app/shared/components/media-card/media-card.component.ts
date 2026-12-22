@@ -23,29 +23,32 @@ import { UniversalMediaItem } from '../../../models/media';
         >
 
         <!-- Subtle top vignette for crisp badge legibility -->
-        <div class="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/[0.65] via-black/20 to-transparent"></div>
+        <div class="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/[0.68] via-black/25 to-transparent"></div>
 
         <!-- Subtle inner sheen on hover -->
         <div class="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300 bg-gradient-to-tr from-transparent via-white/[0.03] to-white/[0.07]"></div>
 
-        <!-- Type Label with identity dot (Top Left) -->
-        <span class="absolute top-2.5 left-2.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold tracking-wide text-ink bg-[#0B0D12]/70 backdrop-blur-md border border-white/[0.12] shadow-sm">
-          <span
-            class="w-1.5 h-1.5 rounded-full shrink-0"
-            [style.backgroundColor]="typeAccentColor"
-            [style.boxShadow]="'0 0 8px ' + typeAccentColor"
-          ></span>
-          {{ typeLabel }}
-        </span>
+        <!-- Top Badges (wrap cleanly on compact cards so neither badge clips or truncates) -->
+        <div class="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start justify-between gap-1.5">
+          <!-- Type Label with identity dot -->
+          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold tracking-wide text-ink bg-[#0B0D12]/75 backdrop-blur-md border border-white/[0.12] shadow-sm whitespace-nowrap shrink-0">
+            <span
+              class="w-1.5 h-1.5 rounded-full shrink-0"
+              [style.backgroundColor]="typeAccentColor"
+              [style.boxShadow]="'0 0 8px ' + typeAccentColor"
+            ></span>
+            {{ typeLabel }}
+          </span>
 
-        <!-- Status Label (Top Right, only when tracked) -->
-        <span
-          *ngIf="item.tracking?.status"
-          class="absolute top-2.5 right-2.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-medium tracking-wide text-ink/95 bg-[#0B0D12]/70 backdrop-blur-md border border-white/[0.12] shadow-sm"
-        >
-          <span class="w-1.5 h-1.5 rounded-full shrink-0" [ngClass]="statusDotClass"></span>
-          {{ statusLabel }}
-        </span>
+          <!-- Status Label (only when tracked) -->
+          <span
+            *ngIf="item.tracking?.status"
+            class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-medium tracking-wide text-ink/95 bg-[#0B0D12]/75 backdrop-blur-md border border-white/[0.12] shadow-sm whitespace-nowrap shrink-0"
+          >
+            <span class="w-1.5 h-1.5 rounded-full shrink-0" [ngClass]="statusDotClass"></span>
+            {{ statusLabel }}
+          </span>
+        </div>
 
         <!-- Hover Overlay (rating + quick meta) -->
         <div class="pointer-events-none absolute inset-x-0 bottom-0 p-3 pt-12 bg-gradient-to-t from-black/[0.92] via-black/60 to-transparent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-95 transition-opacity duration-300 flex items-end justify-between gap-2">
@@ -115,14 +118,16 @@ export class MediaCardComponent {
   }
 
   get displayCover(): string {
-    if (this.imageFailed || !this._item?.cover_url) {
+    if (this.imageFailed || !this._item?.cover_url?.trim()) {
       return 'assets/placeholder-portrait.svg';
     }
     return this._item.cover_url;
   }
 
   onImageError() {
-    this.imageFailed = true;
+    if (!this.imageFailed) {
+      this.imageFailed = true;
+    }
   }
 
   get completedPercentage(): number {

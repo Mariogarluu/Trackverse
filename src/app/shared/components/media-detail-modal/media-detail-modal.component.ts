@@ -26,7 +26,11 @@ import { SupabaseService } from '../../../core/supabase.service';
       <div (click)="close.emit()" class="absolute inset-0 bg-black/75 backdrop-blur-sm transition-opacity animate-fade-in"></div>
 
       <!-- Editorial Dark Modal Container -->
-      <div class="relative w-full max-w-4xl bg-[#12151C] text-slate-100 border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-scale-up flex flex-col max-h-[92vh]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        [attr.aria-label]="item.title"
+        class="relative w-full max-w-4xl bg-[#12151C] text-slate-100 border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-scale-up flex flex-col max-h-[92vh]">
 
         <!-- Delete Confirmation Overlay -->
         <div *ngIf="showDeleteConfirm" class="absolute inset-0 z-50 bg-[#12151C]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 animate-fade-in text-center">
@@ -57,7 +61,7 @@ import { SupabaseService } from '../../../core/supabase.service';
         </div>
 
         <!-- Panoramic Backdrop Header -->
-        <div class="relative h-44 sm:h-56 w-full bg-[#0B0D12] shrink-0 overflow-hidden">
+        <div class="relative h-48 sm:h-60 w-full bg-[#0B0D12] shrink-0 overflow-hidden">
           <img
             *ngIf="backdropImageUrl; else fallbackBanner"
             [src]="backdropImageUrl"
@@ -66,16 +70,16 @@ import { SupabaseService } from '../../../core/supabase.service';
             class="w-full h-full object-cover object-center transition-transform duration-500"
             [class.scale-105]="!hasExplicitBackdrop"
             [class.blur-md]="!hasExplicitBackdrop"
-            [class.opacity-45]="!hasExplicitBackdrop"
-            [class.opacity-75]="hasExplicitBackdrop"
+            [class.opacity-55]="!hasExplicitBackdrop"
+            [class.opacity-80]="hasExplicitBackdrop"
           >
           <ng-template #fallbackBanner>
             <div class="w-full h-full bg-gradient-to-br from-[#1B2233] via-[#12151C] to-[#0B0D12]"></div>
           </ng-template>
 
           <!-- Editorial Gradient Overlays -->
-          <div class="absolute inset-0 bg-gradient-to-t from-[#12151C] via-[#12151C]/55 to-black/30"></div>
-          <div class="absolute inset-0 bg-gradient-to-r from-[#12151C]/80 via-transparent to-transparent"></div>
+          <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#12151C] via-[#12151C]/45 to-transparent"></div>
+          <div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#12151C]/35 via-transparent to-transparent"></div>
 
           <!-- Top-Right Close Button -->
           <button
@@ -107,6 +111,13 @@ import { SupabaseService } from '../../../core/supabase.service';
               <div class="flex flex-wrap items-center gap-2 mb-2">
                 <span class="px-2.5 py-0.5 rounded-md text-[10px] uppercase tracking-wider font-semibold bg-primary/20 text-primary border border-primary/30">
                   {{ getTypeLabel(item.type) }}
+                </span>
+                <span
+                  *ngIf="item.tracking?.status"
+                  class="px-2.5 py-0.5 rounded-md text-[10px] uppercase tracking-wider font-semibold border"
+                  [ngClass]="getTrackingStatusBadgeClass(item.tracking!.status)"
+                >
+                  {{ getTrackingStatusLabel(item.tracking!.status, item.type) }}
                 </span>
                 <span *ngIf="releaseStatusText" class="px-2.5 py-0.5 rounded-md text-[10px] uppercase tracking-wider font-medium bg-white/5 text-slate-300 border border-white/10">
                   {{ releaseStatusText }}
@@ -156,13 +167,14 @@ import { SupabaseService } from '../../../core/supabase.service';
             <div *ngIf="item.tracking" class="p-3.5 rounded-xl bg-[#181C26] border border-white/5">
               <span class="block text-[11px] uppercase tracking-wider text-slate-400 mb-1.5">Estado</span>
               <select
+                aria-label="Estado en biblioteca"
                 [value]="item.tracking.status"
                 (change)="updateStatus($event)"
                 class="w-full bg-[#12151C] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-100 focus:outline-none focus:ring-1 focus:ring-primary">
-                <option value="pending">Pendiente</option>
-                <option value="watching">{{ getActiveStatusLabel(item.type) }}</option>
-                <option value="completed">Completado</option>
-                <option value="dropped">Abandonado</option>
+                <option value="pending" [selected]="item.tracking.status === 'pending'">Pendiente</option>
+                <option value="watching" [selected]="item.tracking.status === 'watching'">{{ getActiveStatusLabel(item.type) }}</option>
+                <option value="completed" [selected]="item.tracking.status === 'completed'">Completado</option>
+                <option value="dropped" [selected]="item.tracking.status === 'dropped'">Abandonado</option>
               </select>
             </div>
 
@@ -637,6 +649,24 @@ export class MediaDetailModalComponent {
       if (type === 'game') return 'Jugando';
       if (type === 'book' || type === 'manga') return 'Leyendo';
       return 'Viendo';
+   }
+
+   getTrackingStatusLabel(status: MediaStatus, type: MediaType): string {
+      switch (status) {
+         case 'watching': return this.getActiveStatusLabel(type);
+         case 'completed': return 'Completado';
+         case 'dropped': return 'Abandonado';
+         default: return 'Pendiente';
+      }
+   }
+
+   getTrackingStatusBadgeClass(status: MediaStatus): string {
+      switch (status) {
+         case 'watching': return 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+         case 'completed': return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+         case 'dropped': return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+         default: return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+      }
    }
 
    getDlcTypeLabel(dlcType: DlcType): string {

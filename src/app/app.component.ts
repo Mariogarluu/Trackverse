@@ -246,12 +246,27 @@ export class AppComponent implements OnInit {
 
     try {
       await this.checkSession();
+      this.cleanPkceCodeFromUrl();
     } catch (e) {
       console.error('Fast boot session check failed:', e);
     } finally {
       clearTimeout(fallbackTimer);
       this.isInitialized.set(true);
     }
+  }
+
+  private cleanPkceCodeFromUrl() {
+    if (typeof window === 'undefined') return;
+    const search = window.location.search;
+    if (!search || (!search.includes('?code=') && !search.includes('&code='))) return;
+
+    const params = new URLSearchParams(search);
+    if (!params.has('code')) return;
+    params.delete('code');
+
+    const remaining = params.toString();
+    const cleanUrl = window.location.pathname + (remaining ? `?${remaining}` : '') + window.location.hash;
+    window.history.replaceState({}, document.title, cleanUrl);
   }
 
   async checkSession() {

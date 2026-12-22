@@ -27,6 +27,43 @@ import { EditProfileModalComponent } from './edit-profile-modal.component';
         (profileUpdated)="refreshProfile()"
       ></app-edit-profile-modal>
 
+      <!-- Loading Skeletons -->
+      <div *ngIf="loading()" aria-busy="true" inert aria-hidden="true" class="space-y-8">
+        <section class="rounded-3xl bg-surface/80 border border-hairline p-6 md:p-8">
+          <div class="flex flex-col sm:flex-row items-center sm:items-end gap-6">
+            <div class="w-24 h-24 md:w-28 md:h-28 rounded-2xl skeleton-block shrink-0"></div>
+            <div class="flex-1 w-full space-y-3 flex flex-col items-center sm:items-start">
+              <div class="h-3 w-28 rounded skeleton-block"></div>
+              <div class="h-8 w-48 rounded-lg skeleton-block"></div>
+              <div class="h-4 w-72 max-w-full rounded skeleton-block"></div>
+            </div>
+            <div class="h-10 w-32 rounded-xl skeleton-block shrink-0"></div>
+          </div>
+        </section>
+
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div *ngFor="let i of [1, 2, 3, 4]" class="rounded-2xl bg-surface/75 border border-hairline p-5 space-y-3">
+            <div class="h-3 w-20 rounded skeleton-block"></div>
+            <div class="h-8 w-12 rounded skeleton-block"></div>
+          </div>
+        </section>
+
+        <section class="space-y-4">
+          <div class="flex items-center justify-between">
+            <div class="h-6 w-40 rounded skeleton-block"></div>
+            <div class="h-4 w-24 rounded skeleton-block"></div>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+            <div *ngFor="let card of [1, 2, 3, 4, 5]" class="space-y-2.5">
+              <div class="aspect-[2/3] w-full rounded-xl skeleton-block"></div>
+              <div class="h-3.5 w-4/5 rounded skeleton-block"></div>
+              <div class="h-2.5 w-1/2 rounded skeleton-block"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <ng-container *ngIf="!loading()">
       <!-- Profile Hero Banner -->
       <section class="relative overflow-hidden rounded-3xl bg-surface/80 border border-hairline p-6 md:p-8 mb-8">
         <div class="pointer-events-none absolute -top-24 -right-24 w-72 h-72 rounded-full bg-accent/15 blur-3xl"></div>
@@ -124,6 +161,7 @@ import { EditProfileModalComponent } from './edit-profile-modal.component';
           </a>
         </div>
       </section>
+      </ng-container>
 
     </div>
   `
@@ -137,32 +175,40 @@ export class ProfileComponent implements OnInit {
   recentItems = signal<UniversalMediaItem[]>([]);
   selectedItem = signal<UniversalMediaItem | null>(null);
   isEditing = signal(false);
+  loading = signal(true);
 
   ngOnInit() {
     this.refreshProfile();
   }
 
   async refreshProfile() {
-    const { data: { user } } = await this.supabase.client.auth.getUser();
-    if (!user) return;
+    this.loading.set(true);
+    try {
+      const { data: { user } } = await this.supabase.client.auth.getUser();
+      if (!user) return;
 
-    const { data: profile } = await this.supabase.client
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .maybeSingle();
+      const { data: profile } = await this.supabase.client
+        .from('profiles')
+        .select('*')
+        .eq('id', user.id)
+        .maybeSingle();
 
-    if (profile) {
-      this.profile.set(profile);
+      if (profile) {
+        this.profile.set(profile);
+      }
+
+      const library = await this.mediaService.getLibrary(user.id);
+      this.stats.set({
+        total: library.length,
+        watching: library.filter(i => i.tracking?.status === 'watching').length,
+        completed: library.filter(i => i.tracking?.status === 'completed').length,
+        planned: library.filter(i => i.tracking?.status === 'pending').length
+      });
+      this.recentItems.set(library.slice(0, 10));
+    } catch (e) {
+      console.error('Error refreshing profile:', e);
+    } finally {
+      this.loading.set(false);
     }
-
-    const library = await this.mediaService.getLibrary(user.id);
-    this.stats.set({
-      total: library.length,
-      watching: library.filter(i => i.tracking?.status === 'watching').length,
-      completed: library.filter(i => i.tracking?.status === 'completed').length,
-      planned: library.filter(i => i.tracking?.status === 'pending').length
-    });
-    this.recentItems.set(library.slice(0, 10));
   }
 }

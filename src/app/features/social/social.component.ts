@@ -1,5 +1,6 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { RouterModule } from '@angular/router';
 import { SupabaseService } from '../../core/supabase.service';
 
 type ActivityMediaType = 'game' | 'show' | 'movie' | 'anime' | 'book' | 'manga';
@@ -23,7 +24,7 @@ interface Activity {
 @Component({
   selector: 'app-social',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, RouterModule],
   template: `
     <div class="min-h-screen bg-canvas text-ink px-5 sm:px-8 lg:px-10 py-6 pb-24">
       <div class="max-w-3xl mx-auto">
@@ -173,17 +174,40 @@ interface Activity {
           </article>
 
           <!-- Empty State -->
-          <div *ngIf="feed().length === 0" class="rounded-2xl bg-surface border border-hairline py-16 px-6 text-center">
-            <div class="w-11 h-11 rounded-xl bg-elevated border border-hairline flex items-center justify-center mx-auto mb-4 text-muted">
-              <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <div *ngIf="feed().length === 0" class="rounded-2xl bg-surface border border-hairline py-14 px-6 sm:px-10 text-center">
+            <div class="w-12 h-12 rounded-2xl bg-elevated border border-hairline flex items-center justify-center mx-auto mb-4 text-accent">
+              <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
                 <circle cx="9" cy="7" r="4"/>
                 <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
                 <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
               </svg>
             </div>
-            <h2 class="font-display text-lg font-semibold text-ink">Sin actividad reciente</h2>
-            <p class="text-sm text-muted mt-1.5">Cuando tus amigos actualicen su biblioteca aparecerá aquí.</p>
+            <p class="text-[11px] font-medium uppercase tracking-[0.16em] text-muted mb-2">Tu círculo</p>
+            <h2 class="font-display text-xl sm:text-2xl font-semibold tracking-tight text-ink">
+              {{ friends().length === 0 ? 'Aún no tienes amigos añadidos' : 'Sin actividad reciente' }}
+            </h2>
+            <p class="text-sm text-muted max-w-md mx-auto mt-2 leading-relaxed">
+              {{
+                friends().length === 0
+                  ? 'Conecta con otras personas para ver qué juegan, ven o leen. Mientras tanto, sigue descubriendo obras para tu colección.'
+                  : 'Cuando tus amigos actualicen su biblioteca o califiquen una obra, sus movimientos aparecerán aquí.'
+              }}
+            </p>
+            <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <a
+                routerLink="/search"
+                class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-semibold transition-colors shadow-[0_10px_28px_-8px_rgba(99,102,241,0.75)]"
+              >
+                Explorar catálogo
+              </a>
+              <a
+                routerLink="/library"
+                class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-elevated hover:bg-white/10 border border-hairline text-sm font-medium text-ink transition-colors"
+              >
+                Ir a mi biblioteca
+              </a>
+            </div>
           </div>
         </section>
 
@@ -204,7 +228,8 @@ export class SocialComponent implements OnInit {
       const user = session?.user;
 
       if (!user) {
-        this.loadMockData();
+        this.friends.set([]);
+        this.feed.set([]);
         return;
       }
 
@@ -216,7 +241,8 @@ export class SocialComponent implements OnInit {
         .or(`requester_id.eq.${user.id},receiver_id.eq.${user.id}`);
 
       if (!friendships || friendships.length === 0) {
-        this.loadMockData();
+        this.friends.set([]);
+        this.feed.set([]);
         return;
       }
 
@@ -225,7 +251,11 @@ export class SocialComponent implements OnInit {
         f.requester_id === user.id ? f.receiver_id : f.requester_id
       );
 
-      if (friendIds.length === 0) return;
+      if (friendIds.length === 0) {
+        this.friends.set([]);
+        this.feed.set([]);
+        return;
+      }
 
       // 3. Fetch Friend Profiles
       const { data: profiles } = await this.supabase.client
@@ -302,30 +332,6 @@ export class SocialComponent implements OnInit {
     } finally {
       this.loading.set(false);
     }
-  }
-
-  loadMockData() {
-    this.friends.set([
-      { name: 'Alex', avatar: null },
-      { name: 'Sarah', avatar: null },
-    ]);
-    this.feed.set([
-      {
-        id: '1',
-        user: { username: 'Sarah', avatar_url: null },
-        action: 'started',
-        item: { title: 'The Last of Us', type: 'show', cover_url: null },
-        timestamp: 'hace 2 h'
-      },
-      {
-        id: '2',
-        user: { username: 'Alex', avatar_url: null },
-        action: 'completed',
-        rating: 5,
-        item: { title: 'Elden Ring', type: 'game', cover_url: null },
-        timestamp: 'hace 4 h'
-      }
-    ]);
   }
 
   getActionText(action: Activity['action']): string {
