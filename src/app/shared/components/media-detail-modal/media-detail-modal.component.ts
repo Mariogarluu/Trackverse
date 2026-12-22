@@ -62,41 +62,56 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
           </div>
         </div>
 
-        <!-- Panoramic Backdrop Header -->
-        <div class="relative h-48 sm:h-60 w-full bg-[#0B0D12] shrink-0 overflow-hidden">
-          <img
-            *ngIf="backdropImageUrl; else fallbackBanner"
-            [src]="backdropImageUrl"
-            [alt]="item.title"
-            (error)="onBackdropError()"
-            class="w-full h-full object-cover object-center transition-transform duration-500"
-            [class.scale-105]="!hasExplicitBackdrop"
-            [class.blur-md]="!hasExplicitBackdrop"
-            [class.opacity-55]="!hasExplicitBackdrop"
-            [class.opacity-80]="hasExplicitBackdrop"
-          >
-          <ng-template #fallbackBanner>
-            <div class="w-full h-full bg-gradient-to-br from-[#1B2233] via-[#12151C] to-[#0B0D12]"></div>
-          </ng-template>
+        <!-- Single Scrollable Content Container -->
+        <div class="flex-1 overflow-y-auto custom-scrollbar relative">
 
-          <!-- Editorial Gradient Overlays -->
-          <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#12151C] via-[#12151C]/45 to-transparent"></div>
-          <div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#12151C]/35 via-transparent to-transparent"></div>
+          <!-- Sticky Close Button -->
+          <div class="sticky top-0 z-30 h-0 overflow-visible flex justify-end items-start pointer-events-none">
+            <button
+              type="button"
+              (click)="close.emit()"
+              aria-label="Cerrar"
+              class="pointer-events-auto mt-4 mr-4 p-2 rounded-full bg-black/55 hover:bg-black/80 border border-white/15 text-slate-200 hover:text-white backdrop-blur-md transition-colors shadow-lg">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          </div>
 
-          <!-- Top-Right Close Button -->
-          <button
-            type="button"
-            (click)="close.emit()"
-            aria-label="Cerrar"
-            class="absolute top-4 right-4 z-20 p-2 rounded-full bg-black/50 hover:bg-black/75 border border-white/15 text-slate-200 hover:text-white backdrop-blur-md transition-colors">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
-        </div>
+          <!-- Panoramic Backdrop Header -->
+          <div class="relative h-48 sm:h-60 w-full bg-[#0B0D12] overflow-hidden">
+            <img
+              *ngIf="explicitBackdropUrl; else coverOrFallbackBanner"
+              [src]="explicitBackdropUrl"
+              [alt]="item.title"
+              (error)="onBackdropError()"
+              class="w-full h-full object-cover object-center transition-transform duration-500 opacity-80"
+            >
+            <ng-template #coverOrFallbackBanner>
+              <img
+                *ngIf="coverBackdropUrl; else fallbackBanner"
+                [src]="coverBackdropUrl"
+                [alt]="item.title"
+                (error)="onPosterError()"
+                class="w-full h-full object-cover object-center blur-2xl scale-125 opacity-55 transition-transform duration-500"
+              >
+              <ng-template #fallbackBanner>
+                <div class="w-full h-full bg-gradient-to-br from-[#1B2233] via-[#12151C] to-[#0B0D12]"></div>
+              </ng-template>
+              <!-- Soft category tint when no explicit backdrop_url -->
+              <div
+                class="pointer-events-none absolute inset-0"
+                [style.background]="'radial-gradient(ellipse 90% 90% at 25% 20%, ' + categoryAccentColor + '33 0%, ' + categoryAccentColor + '14 55%, transparent 100%)'">
+              </div>
+            </ng-template>
 
-        <!-- Scrollable Body -->
-        <div class="flex-1 overflow-y-auto px-5 sm:px-8 pb-6 -mt-20 sm:-mt-24 relative z-10 custom-scrollbar">
+            <!-- Editorial Gradient Overlays -->
+            <div class="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#12151C] via-[#12151C]/45 to-transparent"></div>
+            <div class="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#12151C]/35 via-transparent to-transparent"></div>
+          </div>
+
+          <!-- Modal Body -->
+          <div class="px-5 sm:px-8 pb-6 -mt-20 sm:-mt-24 relative z-10">
 
           <!-- Overlapping Poster + Headline Metadata -->
           <div class="flex flex-col sm:flex-row gap-5 sm:gap-6 items-start sm:items-end mb-6">
@@ -157,8 +172,8 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
                 {{ getProgressLabel(item.type) }}
               </span>
               <span class="text-base font-semibold text-white">
-                {{ item.metadata.total_prog || '?' }}
-                <span *ngIf="item.metadata.total_prog" class="text-xs font-normal text-slate-400">{{ getProgressUnit(item.type) }}</span>
+                {{ displayTotalProg || '?' }}
+                <span *ngIf="displayTotalProg" class="text-xs font-normal text-slate-400">{{ getProgressUnit(item.type) }}</span>
               </span>
               <span *ngIf="item.type === 'manga' && item.metadata.total_volumes" class="block text-[11px] text-slate-400 mt-0.5">
                 {{ item.metadata.total_volumes }} volúmenes
@@ -191,10 +206,10 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
                   (change)="updateManualProgress($event)"
                   class="w-20 bg-[#12151C] border border-white/10 rounded-lg px-2.5 py-1 text-sm font-semibold text-white focus:outline-none focus:ring-1 focus:ring-primary"
                   min="0"
-                  [attr.max]="item.type === 'game' ? null : (item.metadata.total_prog || null)"
+                  [attr.max]="item.type === 'game' ? null : displayTotalProg"
                 >
                 <span class="text-xs text-slate-400">
-                  <ng-container *ngIf="item.type !== 'game' && item.metadata.total_prog">/ {{ item.metadata.total_prog }} </ng-container>{{ getProgressUnit(item.type) }}
+                  <ng-container *ngIf="item.type !== 'game' && displayTotalProg">/ {{ displayTotalProg }} </ng-container>{{ getProgressUnit(item.type) }}
                 </span>
               </div>
             </div>
@@ -205,7 +220,7 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
               <span class="text-base font-semibold text-white">
                 {{ item.tracking.progress }}
                 <span class="text-xs font-normal text-slate-400">
-                  / {{ item.metadata.total_prog || '?' }} {{ getProgressUnit(item.type) }}
+                  / {{ displayTotalProg || '?' }} {{ getProgressUnit(item.type) }}
                 </span>
               </span>
             </div>
@@ -268,7 +283,7 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
                 <h3 class="text-sm font-semibold tracking-wide text-white uppercase">Temporadas y episodios</h3>
               </div>
               <span class="text-xs text-slate-400">
-                {{ details.number_of_seasons || details.seasons.length }} temp · {{ details.number_of_episodes || item.metadata.total_prog || '?' }} eps
+                {{ details.number_of_seasons || details.seasons.length }} temp · {{ details.number_of_episodes || displayTotalProg || '?' }} eps
               </span>
             </div>
 
@@ -461,27 +476,31 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
                   <p *ngIf="rel.release_date" class="text-[11px] text-slate-500 mt-0.5">{{ rel.release_date.slice(0, 4) }}</p>
                 </div>
 
-                <button
-                  type="button"
-                  (click)="trackRelatedItem(rel)"
-                  [disabled]="addingRelationIds.has(rel.external_id) || addedRelationIds.has(rel.external_id)"
-                  class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 flex items-center gap-1.5 disabled:opacity-60"
-                  [ngClass]="addedRelationIds.has(rel.external_id)
-                    ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                    : 'bg-white/10 hover:bg-primary text-white border border-white/10 hover:border-primary'">
-                  <span *ngIf="addingRelationIds.has(rel.external_id)" class="animate-spin h-3 w-3 border-2 border-current border-t-transparent rounded-full"></span>
-                  <svg *ngIf="!addingRelationIds.has(rel.external_id) && !addedRelationIds.has(rel.external_id)" xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-                  </svg>
-                  <svg *ngIf="addedRelationIds.has(rel.external_id)" xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-                  </svg>
-                  <span>{{ addedRelationIds.has(rel.external_id) ? 'Añadido' : 'Añadir' }}</span>
-                </button>
+                <ng-container *ngIf="getRelationStatus(rel) as relStatus; else addRelationBtn">
+                  <span
+                    class="px-2.5 py-1 rounded-lg text-[11px] font-semibold border shrink-0 whitespace-nowrap"
+                    [ngClass]="getTrackingStatusBadgeClass(relStatus)">
+                    {{ getTrackingStatusLabel(relStatus, rel.type) }}
+                  </span>
+                </ng-container>
+                <ng-template #addRelationBtn>
+                  <button
+                    type="button"
+                    (click)="trackRelatedItem(rel)"
+                    [disabled]="addingRelationIds.has(rel.external_id)"
+                    class="px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0 flex items-center gap-1.5 disabled:opacity-60 bg-white/10 hover:bg-primary text-white border border-white/10 hover:border-primary">
+                    <span *ngIf="addingRelationIds.has(rel.external_id)" class="animate-spin h-3 w-3 border-2 border-current border-t-transparent rounded-full"></span>
+                    <svg *ngIf="!addingRelationIds.has(rel.external_id)" xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+                    </svg>
+                    <span>Añadir</span>
+                  </button>
+                </ng-template>
               </div>
             </div>
           </section>
 
+          </div>
         </div>
 
         <!-- Sticky Footer Action Bar -->
@@ -567,6 +586,8 @@ export class MediaDetailModalComponent {
    addingRelationIds = new Set<string>();
    addedRelationIds = new Set<string>();
    updatingDlcIds = new Set<string>();
+   libraryStatusByExternalId = new Map<string, MediaStatus>();
+   libraryStatusByTypeTitle = new Map<string, MediaStatus>();
 
    readonly dlcStatusOptions: { value: DlcStatus; label: string; activeClass: string }[] = [
       { value: 'pending', label: 'Pendiente', activeClass: 'bg-white/15 text-white' },
@@ -590,6 +611,20 @@ export class MediaDetailModalComponent {
       this.addingRelationIds.clear();
       this.addedRelationIds.clear();
       this.updatingDlcIds.clear();
+      this.libraryStatusByExternalId.clear();
+      this.libraryStatusByTypeTitle.clear();
+   }
+
+   get categoryAccentColor(): string {
+      const colors: Record<MediaType, string> = {
+         game: '#818CF8',
+         show: '#38BDF8',
+         movie: '#F59E0B',
+         anime: '#F472B6',
+         book: '#34D399',
+         manga: '#FB923C'
+      };
+      return this.item ? colors[this.item.type] || '#818CF8' : '#818CF8';
    }
 
    get hasExplicitBackdrop(): boolean {
@@ -597,9 +632,24 @@ export class MediaDetailModalComponent {
       return Boolean(this.details?.backdrop_url || this.item?.backdrop_url);
    }
 
-   get backdropImageUrl(): string | null {
+   get explicitBackdropUrl(): string | null {
       if (this.backdropFailed) return null;
-      return this.details?.backdrop_url || this.item?.backdrop_url || this.posterImageUrl;
+      return this.details?.backdrop_url || this.item?.backdrop_url || null;
+   }
+
+   get coverBackdropUrl(): string | null {
+      if (this.posterFailed) return null;
+      return this.details?.cover_url || this.item?.cover_url || null;
+   }
+
+   get backdropImageUrl(): string | null {
+      return this.explicitBackdropUrl || this.coverBackdropUrl;
+   }
+
+   get displayTotalProg(): number | null {
+      const raw = this.item?.metadata?.total_prog || this.details?.metadata?.total_prog;
+      const num = Number(raw);
+      return Number.isFinite(num) && num > 0 ? num : null;
    }
 
    get posterImageUrl(): string {
@@ -692,15 +742,13 @@ export class MediaDetailModalComponent {
       return units[type] || '';
    }
 
-   getActiveStatusLabel(type: MediaType): string {
-      if (type === 'game') return 'Jugando';
-      if (type === 'book' || type === 'manga') return 'Leyendo';
-      return 'Viendo';
+   getActiveStatusLabel(_type?: MediaType): string {
+      return 'En curso';
    }
 
-   getTrackingStatusLabel(status: MediaStatus, type: MediaType): string {
+   getTrackingStatusLabel(status: MediaStatus, _type?: MediaType): string {
       switch (status) {
-         case 'watching': return this.getActiveStatusLabel(type);
+         case 'watching': return 'En curso';
          case 'completed': return 'Completado';
          case 'dropped': return 'Abandonado';
          default: return 'Pendiente';
@@ -829,16 +877,23 @@ export class MediaDetailModalComponent {
       this.relations = [];
 
       try {
+         const libraryPromise = this.loadUserLibraryMap();
          if (item.tracking) {
             const dbData = await this.loadDetailsFromDB(item);
             if (dbData) {
+               await libraryPromise;
+               if (this._item !== item) return;
                this.details = dbData;
                this.loadingDetails = false;
                return;
             }
          }
 
-         const remoteData = await this.fetchMediaDetails(item.type, item.external_id || item.id);
+         const [remoteData] = await Promise.all([
+            this.fetchMediaDetails(item.type, item.external_id || item.id),
+            libraryPromise
+         ]);
+         if (this._item !== item) return;
          if (remoteData) {
             this.applyRemoteMetadata(item, remoteData);
             this.details = remoteData;
@@ -846,8 +901,57 @@ export class MediaDetailModalComponent {
       } catch (e) {
          console.error('Error al cargar detalles:', e);
       } finally {
-         this.loadingDetails = false;
+         if (this._item === item) {
+            this.loadingDetails = false;
+         }
       }
+   }
+
+   private async loadUserLibraryMap() {
+      this.libraryStatusByExternalId.clear();
+      this.libraryStatusByTypeTitle.clear();
+
+      try {
+         const { data: { session } } = await this.supabase.client.auth.getSession();
+         const userId = session?.user?.id;
+         if (!userId) return;
+
+         const library = await this.mediaService.getLibrary(userId);
+         for (const libItem of library) {
+            const status = libItem.tracking?.status;
+            if (!status) continue;
+
+            if (libItem.external_id) {
+               this.libraryStatusByExternalId.set(String(libItem.external_id).trim(), status);
+            }
+            const typeTitleKey = this.buildTypeTitleKey(libItem.type, libItem.title);
+            if (typeTitleKey) {
+               this.libraryStatusByTypeTitle.set(typeTitleKey, status);
+            }
+         }
+      } catch (e) {
+         console.error('Error al cargar biblioteca para relaciones:', e);
+      }
+   }
+
+   private buildTypeTitleKey(type: MediaType | undefined, title: string | undefined | null): string {
+      if (!type || !title) return '';
+      return `${type}:${title.trim().toLowerCase()}`;
+   }
+
+   getRelationStatus(rel: MediaRelation): MediaStatus | null {
+      const extId = rel.external_id ? String(rel.external_id).trim() : '';
+      if (extId && this.libraryStatusByExternalId.has(extId)) {
+         return this.libraryStatusByExternalId.get(extId)!;
+      }
+      const typeTitleKey = this.buildTypeTitleKey(rel.type, rel.title);
+      if (typeTitleKey && this.libraryStatusByTypeTitle.has(typeTitleKey)) {
+         return this.libraryStatusByTypeTitle.get(typeTitleKey)!;
+      }
+      if (extId && this.addedRelationIds.has(extId)) {
+         return 'pending';
+      }
+      return null;
    }
 
    private async fetchMediaDetails(type: MediaType, externalId: string, seasonNumber?: number): Promise<any> {
@@ -1384,6 +1488,13 @@ export class MediaDetailModalComponent {
          }
 
          this.addedRelationIds.add(rel.external_id);
+         if (rel.external_id) {
+            this.libraryStatusByExternalId.set(String(rel.external_id).trim(), 'pending');
+         }
+         const typeTitleKey = this.buildTypeTitleKey(rel.type, rel.title);
+         if (typeTitleKey) {
+            this.libraryStatusByTypeTitle.set(typeTitleKey, 'pending');
+         }
          this.toast.success(`"${rel.title}" añadido a tu biblioteca`);
          this.statusUpdated.emit();
       } catch (e) {
@@ -1441,12 +1552,22 @@ export class MediaDetailModalComponent {
       const selectEl = event.target as HTMLSelectElement;
       const newStatus = selectEl.value as MediaStatus;
       const prevStatus = this.item.tracking.status;
+      const prevProgress = this.item.tracking.progress;
+      const totalProg = this.displayTotalProg;
 
+      const updates: { status: MediaStatus; progress?: number } = { status: newStatus };
       this.item.tracking.status = newStatus;
-      const { error } = await this.mediaService.updateTracking(this.item.tracking.id, { status: newStatus });
+
+      if (newStatus === 'completed' && totalProg && totalProg > 0) {
+         updates.progress = totalProg;
+         this.item.tracking.progress = totalProg;
+      }
+
+      const { error } = await this.mediaService.updateTracking(this.item.tracking.id, updates);
 
       if (error) {
          this.item.tracking.status = prevStatus;
+         this.item.tracking.progress = prevProgress;
          selectEl.value = prevStatus;
          this.toast.error('Error al actualizar estado');
       } else {
@@ -1462,10 +1583,11 @@ export class MediaDetailModalComponent {
       let val = this.item.type === 'game' ? parseFloat(inputEl.value) : parseInt(inputEl.value, 10);
       if (isNaN(val) || val < 0) val = 0;
 
+      const totalProg = this.displayTotalProg;
       if (this.item.type === 'game') {
          val = Math.round(val * 100) / 100;
-      } else if (this.item.metadata.total_prog && val > this.item.metadata.total_prog) {
-         val = this.item.metadata.total_prog;
+      } else if (totalProg && val > totalProg) {
+         val = totalProg;
          inputEl.value = String(val);
       }
 

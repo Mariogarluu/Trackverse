@@ -25,6 +25,9 @@ import { MediaStatus, UniversalMediaItem } from '../../../models/media';
           class="w-full h-full object-cover transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.05]"
         >
 
+        <!-- Subtle crisp edge over dark covers -->
+        <div class="pointer-events-none absolute inset-0 rounded-xl ring-1 ring-inset ring-white/10"></div>
+
         <!-- Subtle top vignette for crisp badge legibility -->
         <div class="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/[0.68] via-black/25 to-transparent"></div>
 
@@ -146,7 +149,7 @@ import { MediaStatus, UniversalMediaItem } from '../../../models/media';
               <div
                 *ngIf="statusMenuOpen"
                 role="menu"
-                class="absolute bottom-full mb-1.5 right-0 left-0 min-w-[126px] rounded-xl bg-[#10131B]/95 backdrop-blur-xl border border-white/[0.14] shadow-editorial p-1 z-30 animate-scale-up"
+                class="absolute bottom-full mb-1.5 right-0 left-0 min-w-[126px] rounded-xl bg-[#12151C] border border-white/[0.14] shadow-editorial p-1 z-30 animate-scale-up"
               >
                 <button
                   *ngFor="let opt of quickStatusOptions"
@@ -262,7 +265,16 @@ export class MediaCardComponent {
     return Math.min(Math.round((tracking.progress / total) * 100), 100);
   }
 
+  private get isCompletedWithoutProgress(): boolean {
+    const tracking = this._item?.tracking;
+    if (tracking?.status !== 'completed') return false;
+    const current = tracking.progress || 0;
+    const total = this._item?.metadata?.total_prog;
+    return current === 0 || !total || total <= 0;
+  }
+
   get hasProgressValue(): boolean {
+    if (this.isCompletedWithoutProgress) return false;
     const current = this._item?.tracking?.progress ?? 0;
     const total = this._item?.metadata?.total_prog;
     return current > 0 || (typeof total === 'number' && total > 0);
@@ -281,6 +293,7 @@ export class MediaCardComponent {
   }
 
   get progressText(): string {
+    if (this.isCompletedWithoutProgress) return 'Completado';
     const current = this._item?.tracking?.progress || 0;
     const total = this._item?.metadata?.total_prog;
     const unit = this.unitLabel;
@@ -292,6 +305,7 @@ export class MediaCardComponent {
   }
 
   get compactProgressText(): string {
+    if (this.isCompletedWithoutProgress) return 'Completado';
     const current = this._item?.tracking?.progress || 0;
     const total = this._item?.metadata?.total_prog;
     const unit = this.unitLabel;
@@ -340,7 +354,7 @@ export class MediaCardComponent {
 
   get statusLabel(): string {
     switch (this._item?.tracking?.status) {
-      case 'watching': return 'Viendo';
+      case 'watching': return 'En curso';
       case 'pending': return 'Pendiente';
       case 'completed': return 'Completado';
       case 'dropped': return 'Abandonado';

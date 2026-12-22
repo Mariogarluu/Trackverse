@@ -444,6 +444,9 @@ export class LibraryComponent implements OnInit {
 
     const previousItems = this.items();
     const nowIso = new Date().toISOString();
+    const totalProg = item.metadata?.total_prog;
+    const completedProgress =
+      status === 'completed' && totalProg && totalProg > 0 ? totalProg : undefined;
 
     this.items.update(list =>
       list.map(i =>
@@ -453,6 +456,7 @@ export class LibraryComponent implements OnInit {
               tracking: {
                 ...i.tracking,
                 status,
+                ...(completedProgress !== undefined ? { progress: completedProgress } : {}),
                 updated_at: nowIso
               }
             }
@@ -461,7 +465,11 @@ export class LibraryComponent implements OnInit {
     );
 
     try {
-      const { error } = await this.mediaService.updateTracking(item.tracking.id, { status });
+      const updates: { status: MediaStatus; progress?: number } = { status };
+      if (completedProgress !== undefined) {
+        updates.progress = completedProgress;
+      }
+      const { error } = await this.mediaService.updateTracking(item.tracking.id, updates);
       if (error) throw error;
       this.toast.success(`Estado actualizado a ${this.getStatusLabel(status)}`);
     } catch (e) {

@@ -30,24 +30,11 @@ interface Activity {
       <div class="max-w-3xl mx-auto">
 
         <!-- Header -->
-        <header class="mb-7 flex items-center justify-between gap-4">
+        <header class="mb-7">
           <div>
             <h1 class="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-ink">Actividad</h1>
             <p class="text-xs text-muted mt-1">Últimos movimientos de tu círculo.</p>
           </div>
-          <button
-            type="button"
-            aria-label="Añadir amigo"
-            title="Añadir amigo"
-            class="w-10 h-10 rounded-xl bg-surface hover:bg-elevated border border-hairline flex items-center justify-center text-muted hover:text-ink transition-colors focus:outline-none focus:ring-1 focus:ring-accent"
-          >
-            <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
-              <circle cx="9" cy="7" r="4"/>
-              <line x1="19" y1="8" x2="19" y2="14"/>
-              <line x1="22" y1="11" x2="16" y2="11"/>
-            </svg>
-          </button>
         </header>
 
         <!-- Friends Row -->

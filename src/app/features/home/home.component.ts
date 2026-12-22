@@ -1241,6 +1241,9 @@ export class HomeComponent implements OnInit {
     const prevPending = this.pending();
     const prevCompleted = this.completed();
     const nowIso = new Date().toISOString();
+    const totalProg = item.metadata?.total_prog;
+    const completedProgress =
+      status === 'completed' && totalProg && totalProg > 0 ? totalProg : undefined;
 
     const updatedAll = this.allLibraryItems().map(i =>
       i.id === item.id && i.tracking
@@ -1249,6 +1252,7 @@ export class HomeComponent implements OnInit {
             tracking: {
               ...i.tracking,
               status,
+              ...(completedProgress !== undefined ? { progress: completedProgress } : {}),
               updated_at: nowIso
             }
           }
@@ -1257,7 +1261,11 @@ export class HomeComponent implements OnInit {
     this.applyLibraryBuckets(updatedAll);
 
     try {
-      const { error } = await this.mediaService.updateTracking(item.tracking.id, { status });
+      const updates: { status: MediaStatus; progress?: number } = { status };
+      if (completedProgress !== undefined) {
+        updates.progress = completedProgress;
+      }
+      const { error } = await this.mediaService.updateTracking(item.tracking.id, updates);
       if (error) throw error;
 
       this.toast.success(`Estado actualizado a ${this.getStatusLabel(status)}`);

@@ -93,18 +93,20 @@ import { SupabaseService } from './core/supabase.service';
           <div class="flex items-center gap-2.5 px-2 py-2 rounded-xl hover:bg-white/[0.04] transition-colors">
             <a routerLink="/profile" class="flex items-center gap-3 flex-1 min-w-0 focus:outline-none">
               <div class="w-9 h-9 rounded-full bg-elevated border border-hairline overflow-hidden shrink-0 flex items-center justify-center">
+                <div *ngIf="profileLoading() && !user()?.avatar_url" class="w-full h-full skeleton-block" aria-hidden="true"></div>
                 <img
                   *ngIf="user()?.avatar_url"
                   [src]="user()?.avatar_url"
                   [alt]="user()?.username || 'Perfil'"
                   class="w-full h-full object-cover"
                 >
-                <span *ngIf="!user()?.avatar_url" class="font-display text-sm font-semibold text-ink">
+                <span *ngIf="!profileLoading() && !user()?.avatar_url" class="font-display text-sm font-semibold text-ink">
                   {{ (user()?.username || 'U').charAt(0).toUpperCase() }}
                 </span>
               </div>
-              <div class="min-w-0">
-                <p class="text-sm font-medium text-ink truncate leading-tight">
+              <div class="min-w-0 flex-1">
+                <div *ngIf="profileLoading() && !user()?.username" class="h-3.5 w-24 rounded skeleton-block" aria-hidden="true"></div>
+                <p *ngIf="!profileLoading() || user()?.username" class="text-sm font-medium text-ink truncate leading-tight">
                   {{ user()?.username || 'Usuario' }}
                 </p>
                 <p class="text-xs text-muted truncate mt-0.5">Mi perfil</p>
@@ -174,8 +176,9 @@ import { SupabaseService } from './core/supabase.service';
 
         <a routerLink="/profile" routerLinkActive="mobile-active" class="mobile-link relative flex flex-col items-center gap-1 px-3 py-1 text-muted transition-colors">
           <div class="w-5 h-5 rounded-full bg-elevated border border-hairline overflow-hidden flex items-center justify-center">
+            <div *ngIf="profileLoading() && !user()?.avatar_url" class="w-full h-full skeleton-block" aria-hidden="true"></div>
             <img *ngIf="user()?.avatar_url" [src]="user()?.avatar_url" alt="" class="w-full h-full object-cover">
-            <span *ngIf="!user()?.avatar_url" class="text-[10px] font-display font-semibold text-ink">
+            <span *ngIf="!profileLoading() && !user()?.avatar_url" class="text-[10px] font-display font-semibold text-ink">
               {{ (user()?.username || 'U').charAt(0).toUpperCase() }}
             </span>
           </div>
@@ -223,6 +226,7 @@ export class AppComponent implements OnInit {
   private router = inject(Router);
 
   user = signal<any>(null);
+  profileLoading = signal<boolean>(false);
   isInitialized = signal<boolean>(false);
 
   async ngOnInit() {
@@ -241,6 +245,7 @@ export class AppComponent implements OnInit {
         }, 0);
       } else {
         this.user.set(null);
+        this.profileLoading.set(false);
       }
     });
 
@@ -275,12 +280,10 @@ export class AppComponent implements OnInit {
       if (error) throw error;
 
       if (session?.user) {
-        // Mostrar navegación de inmediato con fallback mientras carga el perfil
+        // Mostrar navegación de inmediato con skeleton mientras carga el perfil real
         if (!this.user()) {
-          this.user.set({
-            id: session.user.id,
-            username: session.user.user_metadata?.['full_name'] || session.user.email?.split('@')[0] || 'Usuario'
-          });
+          this.profileLoading.set(true);
+          this.user.set({ id: session.user.id });
         }
         void this.loadProfile(session.user.id);
       }
@@ -290,6 +293,9 @@ export class AppComponent implements OnInit {
   }
 
   async loadProfile(userId: string) {
+    if (!this.user()?.username) {
+      this.profileLoading.set(true);
+    }
     try {
       const { data, error } = await this.supabase.client
         .from('profiles')
@@ -299,15 +305,17 @@ export class AppComponent implements OnInit {
 
       if (!error && data) {
         this.user.set(data);
-      } else if (!this.user()) {
+      } else if (!this.user()?.username) {
         console.warn('Profile not found, falling back to id representation.', error);
         this.user.set({ id: userId, username: 'Usuario' });
       }
     } catch (e) {
       console.error('loadProfile critical error:', e);
-      if (!this.user()) {
+      if (!this.user()?.username) {
         this.user.set({ id: userId, username: 'Usuario' });
       }
+    } finally {
+      this.profileLoading.set(false);
     }
   }
 
