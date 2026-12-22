@@ -127,7 +127,14 @@ export class SupabaseService {
     }
 
     async signInWithGoogle() {
-        return this.supabase.auth.signInWithOAuth({ provider: 'google' });
+        const redirectTo = typeof window !== 'undefined'
+            ? `${window.location.origin}/home`
+            : undefined;
+
+        return this.supabase.auth.signInWithOAuth({
+            provider: 'google',
+            options: { redirectTo }
+        });
     }
 
     async signInWithPassword(email: string, password: string) {
