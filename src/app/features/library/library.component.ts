@@ -29,10 +29,10 @@ type LibraryViewMode = 'items' | 'lists';
         ></app-media-detail-modal>
 
         <!-- Create / Edit List Modal -->
-        <div *ngIf="listFormOpen()" class="fixed inset-0 z-50 flex items-center justify-center p-4">
+        <div *ngIf="listFormOpen()" class="fixed inset-0 z-[60] flex items-center justify-center p-4">
           <div
             (click)="closeListForm()"
-            class="absolute inset-0 bg-black/75 backdrop-blur-sm animate-fade-in"></div>
+            class="absolute inset-0 bg-black/85 backdrop-blur-md animate-fade-in"></div>
 
           <div
             role="dialog"
@@ -90,7 +90,7 @@ type LibraryViewMode = 'items' | 'lists';
                   name="listDescription"
                   maxlength="400"
                   placeholder="Añade contexto o criterios para esta lista..."
-                  class="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-white/10 text-sm text-ink placeholder:text-muted/60 focus:outline-none focus:border-accent/70 transition-colors resize-y min-h-[84px]"></textarea>
+                  class="w-full px-3.5 py-2.5 rounded-xl bg-[#0B0D12] border border-white/10 text-sm text-ink placeholder:text-muted/60 focus:outline-none focus:border-accent/70 transition-colors resize-y min-h-[84px]"></textarea>
               </div>
 
               <div>

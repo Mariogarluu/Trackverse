@@ -88,7 +88,7 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
               [src]="explicitBackdropUrl"
               [alt]="item.title"
               (error)="onBackdropError()"
-              class="w-full h-full object-cover object-center transition-transform duration-500 opacity-80"
+              class="w-full h-full object-cover object-center transition-transform duration-500 opacity-85 brightness-110"
             >
             <ng-template #coverOrFallbackBanner>
               <img
@@ -96,7 +96,7 @@ import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
                 [src]="coverBackdropUrl"
                 [alt]="item.title"
                 (error)="onPosterError()"
-                class="w-full h-full object-cover object-center blur-2xl scale-125 opacity-55 transition-transform duration-500"
+                class="w-full h-full object-cover object-center blur-2xl scale-125 opacity-70 brightness-110 transition-transform duration-500"
               >
               <ng-template #fallbackBanner>
                 <div class="w-full h-full bg-gradient-to-br from-[#1B2233] via-[#12151C] to-[#0B0D12]"></div>

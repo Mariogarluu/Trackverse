@@ -17,7 +17,11 @@ type Profile = Database['trackverse']['Tables']['profiles']['Row'];
       <div (click)="close.emit()" class="absolute inset-0 bg-black/60 backdrop-blur-sm animate-fade-in"></div>
 
       <!-- Modal Content -->
-      <div class="relative w-full max-w-md bg-surface-light dark:bg-surface-dark rounded-2xl shadow-xl overflow-hidden animate-scale-up border border-slate-100 dark:border-slate-800">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Editar perfil"
+        class="relative w-full max-w-md bg-[#12151C] rounded-2xl shadow-xl overflow-hidden animate-scale-up border border-white/10">
         
         <div class="p-6">
           <h2 class="text-2xl font-bold text-slate-800 dark:text-white mb-6">Editar Perfil</h2>

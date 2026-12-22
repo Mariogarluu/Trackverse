@@ -98,7 +98,10 @@ import { MediaStatus, UniversalMediaItem } from '../../../models/media';
           class="pointer-events-none absolute inset-x-0 bottom-0 px-2 pb-2.5 pt-10 bg-gradient-to-t from-black/[0.94] via-black/65 to-transparent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-200 flex flex-col justify-end gap-1.5"
           [class.!opacity-100]="statusMenuOpen"
         >
-          <div class="flex items-center justify-between gap-1.5 px-0.5 text-[10px] font-medium text-ink/85 tabular-nums">
+          <div
+            class="flex items-center justify-between gap-1.5 px-0.5 text-[10px] font-medium text-ink/85 tabular-nums transition-opacity duration-150"
+            [class.opacity-0]="statusMenuOpen"
+          >
             <span class="truncate">{{ progressText }}</span>
           </div>
 
