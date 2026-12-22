@@ -1,6 +1,7 @@
 import { Component, Input, Output, EventEmitter, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { RouterModule } from '@angular/router';
 import {
    CustomList,
    DlcStatus,
@@ -16,6 +17,7 @@ import {
 } from '../../../models/media';
 import { MediaService } from '../../../core/media.service';
 import { ListsService } from '../../../core/lists.service';
+import { FriendItemOpinion, SocialService } from '../../../core/social.service';
 import { ToastService } from '../../../core/toast.service';
 import { SupabaseService } from '../../../core/supabase.service';
 import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
@@ -34,7 +36,7 @@ interface MangaVolumeGroup {
 @Component({
    selector: 'app-media-detail-modal',
    standalone: true,
-   imports: [CommonModule, FormsModule, RatingStarsComponent],
+   imports: [CommonModule, FormsModule, RouterModule, RatingStarsComponent],
    template: `
     <div *ngIf="item" class="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
 
@@ -175,7 +177,22 @@ interface MangaVolumeGroup {
 
           <!-- Synopsis -->
           <div class="mb-6 text-sm leading-relaxed text-slate-300/90 border-l-2 border-white/10 pl-4">
-            <p class="whitespace-pre-line">{{ displayDescription || 'Sin descripción disponible.' }}</p>
+            <p class="whitespace-pre-line">{{ visibleDescription || 'Sin descripción disponible.' }}</p>
+            <div
+              *ngIf="translatingDescription || canToggleTranslation"
+              class="mt-2 flex items-center gap-3 text-[11px]">
+              <span *ngIf="translatingDescription" class="inline-flex items-center gap-1.5 text-slate-400">
+                <span class="animate-spin h-3 w-3 border-2 border-primary border-t-transparent rounded-full"></span>
+                <span>Traduciendo al español...</span>
+              </span>
+              <button
+                *ngIf="!translatingDescription && canToggleTranslation"
+                type="button"
+                (click)="toggleDescriptionTranslation()"
+                class="text-slate-400 hover:text-primary transition-colors underline underline-offset-2 font-medium">
+                {{ isShowingTranslatedDescription ? 'Ver original' : 'Traducir al español' }}
+              </button>
+            </div>
           </div>
 
           <!-- Key Metrics & User Progress -->
@@ -277,6 +294,70 @@ interface MangaVolumeGroup {
                   <span *ngIf="savingNote" class="animate-spin h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full"></span>
                   <span>{{ savingNote ? 'Guardando...' : 'Guardar nota' }}</span>
                 </button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Friends Opinions: "Qué dicen tus amigos" -->
+          <section *ngIf="friendsOpinions.length > 0" class="mb-7" aria-label="Qué dicen tus amigos">
+            <div class="flex items-center justify-between mb-3">
+              <div class="flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                <h3 class="text-sm font-semibold tracking-wide text-white uppercase">Qué dicen tus amigos</h3>
+              </div>
+              <span class="text-xs text-slate-400 tabular-nums">
+                {{ friendsOpinions.length }} {{ friendsOpinions.length === 1 ? 'amigo' : 'amigos' }}
+              </span>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div
+                *ngFor="let friend of friendsOpinions; trackBy: trackByFriendUsername"
+                class="p-3.5 rounded-xl bg-[#181C26] border border-white/5 hover:border-white/10 transition-colors flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2.5">
+                  <a
+                    [routerLink]="['/user', friend.username]"
+                    (click)="close.emit()"
+                    class="flex items-center gap-2.5 min-w-0 group">
+                    <div class="w-8 h-8 rounded-full overflow-hidden bg-[#12151C] border border-white/10 shrink-0 flex items-center justify-center">
+                      <img
+                        *ngIf="friend.avatar_url"
+                        [src]="friend.avatar_url"
+                        [alt]="friend.username"
+                        class="w-full h-full object-cover">
+                      <span *ngIf="!friend.avatar_url" class="text-xs font-semibold text-slate-200">
+                        {{ getFriendInitial(friend.username) }}
+                      </span>
+                    </div>
+                    <span class="text-xs font-semibold text-slate-100 group-hover:text-primary transition-colors truncate">
+                      {{ friend.username }}
+                    </span>
+                  </a>
+
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <span
+                      class="px-2 py-0.5 rounded-md text-[10px] font-semibold border whitespace-nowrap"
+                      [ngClass]="getTrackingStatusBadgeClass(friend.status)">
+                      {{ getTrackingStatusLabel(friend.status, item.type) }}
+                    </span>
+                    <span
+                      *ngIf="friend.rating !== null"
+                      class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20 tabular-nums">
+                      <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 fill-current" viewBox="0 0 20 20" aria-hidden="true">
+                        <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
+                      </svg>
+                      {{ friend.rating | number:'1.1-1' }}
+                    </span>
+                  </div>
+                </div>
+
+                <p
+                  *ngIf="friend.notes?.trim()"
+                  class="text-xs leading-relaxed text-slate-300/90 bg-[#12151C]/70 border border-white/5 rounded-lg px-3 py-2 whitespace-pre-line break-words">
+                  {{ friend.notes }}
+                </p>
               </div>
             </div>
           </section>
@@ -840,6 +921,7 @@ interface MangaVolumeGroup {
 })
 export class MediaDetailModalComponent {
    private static attemptedBookSyncIds = new Set<string>();
+   private static translationCache = new Map<string, string>();
    private _item: UniversalMediaItem | null = null;
 
    @Input()
@@ -849,6 +931,7 @@ export class MediaDetailModalComponent {
 
       if (value) {
          this.noteDraft = value.tracking?.notes ?? '';
+         void this.maybeAutoTranslateDescription(value);
          this.loadDetails(value);
       }
    }
@@ -863,6 +946,7 @@ export class MediaDetailModalComponent {
 
    mediaService = inject(MediaService);
    listsService = inject(ListsService);
+   socialService = inject(SocialService);
    supabase = inject(SupabaseService);
    toast = inject(ToastService);
 
@@ -871,14 +955,21 @@ export class MediaDetailModalComponent {
    chapters: MediaChapter[] = [];
    mangaVolumeGroups: MangaVolumeGroup[] = [];
    relations: MediaRelation[] = [];
+   friendsOpinions: FriendItemOpinion[] = [];
 
    loadingDetails = false;
+   loadingFriendsOpinions = false;
    isSubmitting = false;
    savingNote = false;
    noteDraft = '';
    showDeleteConfirm = false;
    backdropFailed = false;
    posterFailed = false;
+
+   translatedDescription: string | null = null;
+   showOriginalDescription = false;
+   translatingDescription = false;
+   private lastAttemptedTranslationKey: string | null = null;
 
    hasSession = false;
    currentUserId: string | null = null;
@@ -913,13 +1004,19 @@ export class MediaDetailModalComponent {
       this.chapters = [];
       this.mangaVolumeGroups = [];
       this.relations = [];
+      this.friendsOpinions = [];
       this.loadingDetails = false;
+      this.loadingFriendsOpinions = false;
       this.isSubmitting = false;
       this.savingNote = false;
       this.noteDraft = '';
       this.showDeleteConfirm = false;
       this.backdropFailed = false;
       this.posterFailed = false;
+      this.translatedDescription = null;
+      this.showOriginalDescription = false;
+      this.translatingDescription = false;
+      this.lastAttemptedTranslationKey = null;
       this.visibleChaptersLimit = 100;
       this.expandedVolumeKeys.clear();
       this.volumeVisibleLimits.clear();
@@ -982,6 +1079,152 @@ export class MediaDetailModalComponent {
 
    get displayDescription(): string | null {
       return this.details?.description || this.item?.description || null;
+   }
+
+   get visibleDescription(): string | null {
+      const original = this.displayDescription;
+      if (!original) return null;
+      if (this.translatedDescription && !this.showOriginalDescription) {
+         return this.translatedDescription;
+      }
+      return original;
+   }
+
+   get isShowingTranslatedDescription(): boolean {
+      return Boolean(this.translatedDescription && !this.showOriginalDescription);
+   }
+
+   get canToggleTranslation(): boolean {
+      const original = this.displayDescription;
+      if (!original) return false;
+      return Boolean(this.translatedDescription) || this.looksEnglish(original);
+   }
+
+   looksEnglish(text: string): boolean {
+      const clean = text.replace(/<[^>]+>/g, ' ').trim();
+      if (clean.length <= 40) return false;
+
+      const spanishChars = clean.match(/[áéíóúüñÁÉÍÓÚÜÑ¿¡]/g) ?? [];
+      if (spanishChars.length >= 2) return false;
+
+      const lower = clean.toLowerCase();
+      const spanishWords =
+         lower.match(
+            /\b(el|la|los|las|un|una|unos|unas|del|al|con|por|para|que|como|pero|sus|sin|sobre|entre|cuando|donde|mientras|después|antes|también|aunque|porque|desde|hasta|hacia|según|es|son|está|están|fue|fueron|tiene|tienen|esta|este|estos|estas|y|o)\b/g
+         ) ?? [];
+
+      const englishWords =
+         lower.match(
+            /\b(the|and|with|from|when|their|his|her|who|after|that|this|into|which|they|them|where|for|are|was|were|have|has|while|about|must|of|to|is|in|it|its|an|by|but)\b/g
+         ) ?? [];
+
+      if (spanishWords.length >= 3) return false;
+
+      return englishWords.length >= 3 && englishWords.length > spanishWords.length * 2;
+   }
+
+   toggleDescriptionTranslation() {
+      if (this.translatingDescription) return;
+      if (this.translatedDescription) {
+         this.showOriginalDescription = !this.showOriginalDescription;
+         return;
+      }
+      if (this._item && this.displayDescription) {
+         void this.translateDescription(this._item, this.displayDescription, true);
+      }
+   }
+
+   private async maybeAutoTranslateDescription(item: UniversalMediaItem) {
+      const raw = this.displayDescription;
+      const cacheKey = raw?.trim();
+      if (!cacheKey || this.lastAttemptedTranslationKey === cacheKey) return;
+
+      const cached = MediaDetailModalComponent.translationCache.get(cacheKey);
+      if (cached) {
+         this.lastAttemptedTranslationKey = cacheKey;
+         this.translatedDescription = cached;
+         this.showOriginalDescription = false;
+         this.translatingDescription = false;
+         return;
+      }
+
+      if (!this.looksEnglish(cacheKey)) {
+         this.lastAttemptedTranslationKey = cacheKey;
+         this.translatedDescription = null;
+         this.showOriginalDescription = false;
+         return;
+      }
+
+      await this.translateDescription(item, raw!, false);
+   }
+
+   private async translateDescription(item: UniversalMediaItem, sourceText: string, force: boolean) {
+      const cacheKey = sourceText.trim();
+      if (!cacheKey) return;
+      if (!force && this.lastAttemptedTranslationKey === cacheKey) return;
+
+      const cached = MediaDetailModalComponent.translationCache.get(cacheKey);
+      if (cached) {
+         this.lastAttemptedTranslationKey = cacheKey;
+         this.translatedDescription = cached;
+         this.showOriginalDescription = false;
+         this.translatingDescription = false;
+         return;
+      }
+
+      this.lastAttemptedTranslationKey = cacheKey;
+      this.translatedDescription = null;
+      this.showOriginalDescription = false;
+      this.translatingDescription = true;
+
+      try {
+         const { data: res, error }: any = await this.supabase.client.functions.invoke('translate-text', {
+            body: { text: sourceText, target_lang: 'es' }
+         });
+
+         if (error) {
+            console.error('Error al traducir descripción:', error);
+            return;
+         }
+
+         const translatedRaw =
+            res?.translatedText ??
+            res?.translated_text ??
+            res?.translation ??
+            res?.text ??
+            res?.data?.translatedText ??
+            res?.data?.translated_text ??
+            res?.data?.translation ??
+            (typeof res?.data === 'string' ? res.data : null) ??
+            (typeof res === 'string' ? res : null);
+
+         const translated = typeof translatedRaw === 'string' ? translatedRaw.trim() : '';
+         if (!translated) return;
+
+         MediaDetailModalComponent.translationCache.set(cacheKey, translated);
+
+         if (this._item !== item || (this.displayDescription ?? '').trim() !== cacheKey) {
+            return;
+         }
+
+         this.translatedDescription = translated;
+         this.showOriginalDescription = false;
+      } catch (e) {
+         console.error('Error invocando translate-text:', e);
+      } finally {
+         if (this._item === item && (this.displayDescription ?? '').trim() === cacheKey) {
+            this.translatingDescription = false;
+         }
+      }
+   }
+
+   trackByFriendUsername(_: number, friend: FriendItemOpinion): string {
+      return friend.username;
+   }
+
+   getFriendInitial(username: string): string {
+      const clean = username?.trim();
+      return clean ? clean.charAt(0).toUpperCase() : '?';
    }
 
    get displayRating(): number | null {
@@ -1334,13 +1577,14 @@ export class MediaDetailModalComponent {
       this.relations = [];
 
       try {
-         const libraryPromise = this.loadUserLibraryMap();
+         const libraryPromise = this.loadUserLibraryMap(item);
          if (item.tracking) {
             const dbData = await this.loadDetailsFromDB(item);
             if (dbData) {
                await libraryPromise;
                if (this._item !== item) return;
                this.details = dbData;
+               void this.maybeAutoTranslateDescription(item);
                this.loadingDetails = false;
                return;
             }
@@ -1354,6 +1598,7 @@ export class MediaDetailModalComponent {
          if (remoteData) {
             this.applyRemoteMetadata(item, remoteData);
             this.details = remoteData;
+            void this.maybeAutoTranslateDescription(item);
          }
       } catch (e) {
          console.error('Error al cargar detalles:', e);
@@ -1364,7 +1609,7 @@ export class MediaDetailModalComponent {
       }
    }
 
-   private async loadUserLibraryMap() {
+   private async loadUserLibraryMap(targetItem: UniversalMediaItem) {
       this.libraryStatusByExternalId.clear();
       this.libraryStatusByTypeTitle.clear();
 
@@ -1375,7 +1620,11 @@ export class MediaDetailModalComponent {
          this.hasSession = Boolean(userId);
          if (!userId) return;
 
-         const extId = this.itemExternalId;
+         const extId = String(targetItem.external_id || targetItem.id || '');
+         if (extId) {
+            void this.loadFriendsOpinions(targetItem, userId, extId);
+         }
+
          const [library, listIds] = await Promise.all([
             this.mediaService.getLibrary(userId),
             extId ? this.listsService.getListIdsForItem(userId, extId) : Promise.resolve(new Set<string>())
@@ -1397,6 +1646,27 @@ export class MediaDetailModalComponent {
          }
       } catch (e) {
          console.error('Error al cargar biblioteca para relaciones:', e);
+      }
+   }
+
+   private async loadFriendsOpinions(targetItem: UniversalMediaItem, userId: string, externalId: string) {
+      if (!userId || !externalId) return;
+
+      this.loadingFriendsOpinions = true;
+      try {
+         const opinions = await this.socialService.getFriendsOpinionsForItem(
+            userId,
+            targetItem.type,
+            externalId
+         );
+         if (this._item !== targetItem) return;
+         this.friendsOpinions = opinions;
+      } catch (e) {
+         console.error('Error al cargar opiniones de amigos:', e);
+      } finally {
+         if (this._item === targetItem) {
+            this.loadingFriendsOpinions = false;
+         }
       }
    }
 

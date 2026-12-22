@@ -60,6 +60,21 @@ import { SupabaseService } from './core/supabase.service';
           </a>
 
           <a
+            routerLink="/calendar"
+            routerLinkActive="nav-active"
+            class="nav-link relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-muted hover:text-ink hover:bg-white/[0.04] transition-colors"
+          >
+            <span class="nav-indicator absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-accent opacity-0 transition-opacity"></span>
+            <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2"/>
+              <path d="M16 2v4"/>
+              <path d="M8 2v4"/>
+              <path d="M3 10h18"/>
+            </svg>
+            <span>Calendario</span>
+          </a>
+
+          <a
             routerLink="/search"
             routerLinkActive="nav-active"
             class="nav-link relative flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-muted hover:text-ink hover:bg-white/[0.04] transition-colors"
@@ -139,50 +154,60 @@ import { SupabaseService } from './core/supabase.service';
       <nav
         *ngIf="user()"
         aria-label="Navegación móvil"
-        class="fixed bottom-0 inset-x-0 z-50 sm:hidden bg-[#0B0D12]/[0.72] backdrop-blur-xl border-t border-white/[0.09] shadow-[0_-8px_32px_-12px_rgba(0,0,0,0.8)] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] flex items-center justify-around"
+        class="fixed bottom-0 inset-x-0 z-50 sm:hidden bg-[#0B0D12]/[0.72] backdrop-blur-xl border-t border-white/[0.09] shadow-[0_-8px_32px_-12px_rgba(0,0,0,0.8)] px-1 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] grid grid-cols-6 items-center"
       >
-        <a routerLink="/home" routerLinkActive="mobile-active" class="mobile-link relative flex flex-col items-center gap-1 px-3 py-1 text-muted transition-colors">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <a routerLink="/home" routerLinkActive="mobile-active" class="mobile-link relative min-w-0 flex flex-col items-center gap-0.5 px-1 py-1 text-muted transition-colors">
+          <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5z"/>
           </svg>
-          <span class="text-[10px] font-medium tracking-wide">Inicio</span>
+          <span class="text-[9.5px] font-medium tracking-tight truncate max-w-full">Inicio</span>
         </a>
 
-        <a routerLink="/library" routerLinkActive="mobile-active" class="mobile-link relative flex flex-col items-center gap-1 px-3 py-1 text-muted transition-colors">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <a routerLink="/library" routerLinkActive="mobile-active" class="mobile-link relative min-w-0 flex flex-col items-center gap-0.5 px-1 py-1 text-muted transition-colors">
+          <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M4 19.5V5a2 2 0 0 1 2-2h13.5v16H6a2 2 0 0 0-2 2"/>
             <path d="M6 19.5a2 2 0 0 0 2 2h11.5"/>
           </svg>
-          <span class="text-[10px] font-medium tracking-wide">Biblioteca</span>
+          <span class="text-[9.5px] font-medium tracking-tight truncate max-w-full">Biblioteca</span>
         </a>
 
-        <a routerLink="/search" routerLinkActive="mobile-active" class="mobile-link relative flex flex-col items-center gap-1 px-3 py-1 text-muted transition-colors">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <a routerLink="/calendar" routerLinkActive="mobile-active" class="mobile-link relative min-w-0 flex flex-col items-center gap-0.5 px-1 py-1 text-muted transition-colors">
+          <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="2"/>
+            <path d="M16 2v4"/>
+            <path d="M8 2v4"/>
+            <path d="M3 10h18"/>
+          </svg>
+          <span class="text-[9.5px] font-medium tracking-tight truncate max-w-full">Calendario</span>
+        </a>
+
+        <a routerLink="/search" routerLinkActive="mobile-active" class="mobile-link relative min-w-0 flex flex-col items-center gap-0.5 px-1 py-1 text-muted transition-colors">
+          <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="11" cy="11" r="7"/>
             <path d="m20 20-3.5-3.5"/>
           </svg>
-          <span class="text-[10px] font-medium tracking-wide">Buscar</span>
+          <span class="text-[9.5px] font-medium tracking-tight truncate max-w-full">Buscar</span>
         </a>
 
-        <a routerLink="/social" routerLinkActive="mobile-active" class="mobile-link relative flex flex-col items-center gap-1 px-3 py-1 text-muted transition-colors">
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <a routerLink="/social" routerLinkActive="mobile-active" class="mobile-link relative min-w-0 flex flex-col items-center gap-0.5 px-1 py-1 text-muted transition-colors">
+          <svg class="w-[18px] h-[18px] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/>
             <circle cx="9" cy="7" r="4"/>
             <path d="M22 21v-2a4 4 0 0 0-3-3.87"/>
             <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
           </svg>
-          <span class="text-[10px] font-medium tracking-wide">Social</span>
+          <span class="text-[9.5px] font-medium tracking-tight truncate max-w-full">Social</span>
         </a>
 
-        <a routerLink="/profile" routerLinkActive="mobile-active" class="mobile-link relative flex flex-col items-center gap-1 px-3 py-1 text-muted transition-colors">
-          <div class="w-5 h-5 rounded-full bg-elevated border border-hairline overflow-hidden flex items-center justify-center">
+        <a routerLink="/profile" routerLinkActive="mobile-active" class="mobile-link relative min-w-0 flex flex-col items-center gap-0.5 px-1 py-1 text-muted transition-colors">
+          <div class="w-[18px] h-[18px] rounded-full bg-elevated border border-hairline overflow-hidden flex items-center justify-center shrink-0">
             <div *ngIf="profileLoading() && !user()?.avatar_url" class="w-full h-full skeleton-block" aria-hidden="true"></div>
             <img *ngIf="user()?.avatar_url" [src]="user()?.avatar_url" alt="" class="w-full h-full object-cover">
-            <span *ngIf="!profileLoading() && !user()?.avatar_url" class="text-[10px] font-display font-semibold text-ink">
+            <span *ngIf="!profileLoading() && !user()?.avatar_url" class="text-[9.5px] font-display font-semibold text-ink">
               {{ (user()?.username || 'U').charAt(0).toUpperCase() }}
             </span>
           </div>
-          <span class="text-[10px] font-medium tracking-wide">Perfil</span>
+          <span class="text-[9.5px] font-medium tracking-tight truncate max-w-full">Perfil</span>
         </a>
       </nav>
     </div>

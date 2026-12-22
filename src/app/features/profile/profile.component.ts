@@ -3,6 +3,9 @@ import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { SupabaseService } from '../../core/supabase.service';
 import { MediaService } from '../../core/media.service';
+import { ListsService } from '../../core/lists.service';
+import { ExportImportService } from '../../core/export-import.service';
+import { ToastService } from '../../core/toast.service';
 import { MediaType, UniversalMediaItem } from '../../models/media';
 import { MediaCardComponent } from '../../shared/components/media-card/media-card.component';
 import { MediaDetailModalComponent } from '../../shared/components/media-detail-modal/media-detail-modal.component';
@@ -314,6 +317,186 @@ interface RatingBucket {
         </div>
       </section>
 
+      <!-- Datos y respaldo -->
+      <section aria-labelledby="data-backup-heading" class="mb-10 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-1">
+          <h2 id="data-backup-heading" class="font-display text-xl font-semibold tracking-tight text-ink">
+            Datos y respaldo
+          </h2>
+          <span class="text-xs text-muted">
+            Portabilidad completa en JSON, CSV y migración desde Letterboxd
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <!-- Exportar -->
+          <div class="rounded-2xl bg-surface/75 backdrop-blur-md border border-hairline p-5 sm:p-6 flex flex-col justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2.5 mb-2">
+                <span class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-accent/15 border border-accent/25 text-accent">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="7 10 12 15 17 10"/>
+                    <line x1="12" y1="15" x2="12" y2="3"/>
+                  </svg>
+                </span>
+                <h3 class="font-display text-sm font-semibold text-ink">Exportar biblioteca</h3>
+              </div>
+              <p class="text-xs text-muted leading-relaxed">
+                Descarga una copia completa de tus obras, notas, valoraciones y listas personalizadas en JSON o una tabla CSV compatible con Excel.
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                (click)="onExportJson()"
+                [disabled]="exportingJson() || importing()"
+                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-elevated hover:bg-white/10 disabled:opacity-50 disabled:pointer-events-none border border-hairline text-sm font-medium text-ink transition-colors"
+              >
+                <svg class="w-4 h-4 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                  <polyline points="14 2 14 8 20 8"/>
+                  <path d="M9 13h6"/>
+                  <path d="M9 17h3"/>
+                </svg>
+                <span>{{ exportingJson() ? 'Exportando...' : 'Exportar JSON' }}</span>
+              </button>
+
+              <button
+                type="button"
+                (click)="onExportCsv()"
+                [disabled]="importing()"
+                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-elevated hover:bg-white/10 disabled:opacity-50 disabled:pointer-events-none border border-hairline text-sm font-medium text-ink transition-colors"
+              >
+                <svg class="w-4 h-4 text-[#34D399]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="2"/>
+                  <path d="M3 9h18"/>
+                  <path d="M9 21V9"/>
+                </svg>
+                <span>Exportar CSV</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Importar -->
+          <div class="rounded-2xl bg-surface/75 backdrop-blur-md border border-hairline p-5 sm:p-6 flex flex-col justify-between gap-4">
+            <div>
+              <div class="flex items-center gap-2.5 mb-2">
+                <span class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-gold/15 border border-gold/25 text-gold">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                    <polyline points="17 8 12 3 7 8"/>
+                    <line x1="12" y1="3" x2="12" y2="15"/>
+                  </svg>
+                </span>
+                <h3 class="font-display text-sm font-semibold text-ink">Importar colección</h3>
+              </div>
+              <p class="text-xs text-muted leading-relaxed">
+                Restaura un respaldo de Trackverse sin duplicados o importa películas desde <span class="text-ink/85">watched.csv</span>, <span class="text-ink/85">ratings.csv</span> o <span class="text-ink/85">diary.csv</span> de Letterboxd (hasta 150 por pasada).
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <label
+                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-accent hover:bg-accent-hover text-white text-sm font-medium transition-colors cursor-pointer focus-within:ring-2 focus-within:ring-accent/60"
+                [class.opacity-50]="importing()"
+                [class.pointer-events-none]="importing()"
+              >
+                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 3v12"/>
+                  <polyline points="7 8 12 3 17 8"/>
+                  <path d="M5 17v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/>
+                </svg>
+                <span>Importar backup JSON</span>
+                <input
+                  type="file"
+                  accept=".json,application/json"
+                  class="sr-only"
+                  [disabled]="importing()"
+                  (change)="onJsonFileSelected($event)"
+                >
+              </label>
+
+              <label
+                class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-elevated hover:bg-white/10 border border-hairline text-sm font-medium text-ink transition-colors cursor-pointer focus-within:ring-2 focus-within:ring-accent/60"
+                [class.opacity-50]="importing()"
+                [class.pointer-events-none]="importing()"
+              >
+                <svg class="w-4 h-4 text-[#F59E0B]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="2" y="4" width="20" height="16" rx="2"/>
+                  <path d="M7 4v16"/>
+                  <path d="M17 4v16"/>
+                  <path d="M2 12h20"/>
+                </svg>
+                <span>Importar CSV de Letterboxd</span>
+                <input
+                  type="file"
+                  accept=".csv,text/csv"
+                  class="sr-only"
+                  [disabled]="importing()"
+                  (change)="onLetterboxdFileSelected($event)"
+                >
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- Barra de progreso durante importación -->
+        <div
+          *ngIf="importing() && importProgress() as progress"
+          class="rounded-2xl bg-surface/80 border border-hairline p-4 sm:p-5 space-y-2.5"
+        >
+          <div class="flex items-center justify-between gap-4 text-xs">
+            <span class="font-medium text-ink">
+              {{ importMode() === 'letterboxd' ? 'Buscando e importando películas desde Letterboxd...' : 'Restaurando respaldo JSON de Trackverse...' }}
+            </span>
+            <span class="tabular-nums text-muted">
+              {{ progress.done }} / {{ progress.total }} ({{ importPercent() }}%)
+            </span>
+          </div>
+          <div class="h-2 w-full rounded-full bg-white/[0.06] overflow-hidden">
+            <div
+              class="h-full rounded-full bg-accent transition-all duration-300"
+              [style.width.%]="importPercent()"
+            ></div>
+          </div>
+        </div>
+
+        <!-- Resumen de última importación -->
+        <div
+          *ngIf="!importing() && importSummary() as summary"
+          class="rounded-2xl bg-surface/80 border border-hairline p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+        >
+          <div class="flex items-start sm:items-center gap-3">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[#34D399]/15 border border-[#34D399]/25 text-[#34D399] shrink-0">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+            </span>
+            <div>
+              <p class="text-sm font-medium text-ink">
+                {{ summary.mode === 'letterboxd' ? 'Importación de Letterboxd finalizada' : 'Restauración de respaldo JSON finalizada' }}
+              </p>
+              <p class="text-xs text-muted tabular-nums mt-0.5">
+                Importadas: <span class="text-ink font-medium">{{ summary.imported }}</span>
+                · Omitidas: <span class="text-ink font-medium">{{ summary.skipped }}</span>
+                · Errores: <span class="text-ink font-medium">{{ summary.errors }}</span>
+                · Total en archivo: <span class="text-ink font-medium">{{ summary.total }}</span>
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            (click)="importSummary.set(null)"
+            class="self-end sm:self-center text-xs font-medium text-muted hover:text-ink transition-colors"
+          >
+            Ocultar resumen
+          </button>
+        </div>
+      </section>
+
       <!-- Recent Activity Grid -->
       <section>
         <div class="flex items-center justify-between mb-4">
@@ -346,6 +529,9 @@ interface RatingBucket {
 export class ProfileComponent implements OnInit {
   supabase = inject(SupabaseService);
   mediaService = inject(MediaService);
+  listsService = inject(ListsService);
+  exportImportService = inject(ExportImportService);
+  toast = inject(ToastService);
 
   private readonly categoryDefinitions: { type: MediaType; label: string; color: string }[] = [
     { type: 'game', label: 'Juegos', color: '#818CF8' },
@@ -364,6 +550,23 @@ export class ProfileComponent implements OnInit {
   selectedItem = signal<UniversalMediaItem | null>(null);
   isEditing = signal(false);
   loading = signal(true);
+  exportingJson = signal(false);
+  importing = signal(false);
+  importMode = signal<'json' | 'letterboxd' | null>(null);
+  importProgress = signal<{ done: number; total: number } | null>(null);
+  importSummary = signal<{
+    mode: 'json' | 'letterboxd';
+    imported: number;
+    skipped: number;
+    errors: number;
+    total: number;
+  } | null>(null);
+
+  importPercent = computed(() => {
+    const progress = this.importProgress();
+    if (!progress || progress.total <= 0) return 0;
+    return Math.min(100, Math.round((progress.done / progress.total) * 100));
+  });
 
   universeCounters = computed(() => {
     let hoursPlayed = 0;
@@ -491,6 +694,135 @@ export class ProfileComponent implements OnInit {
       console.error('Error refreshing profile:', e);
     } finally {
       this.loading.set(false);
+    }
+  }
+
+  async onExportJson() {
+    if (this.exportingJson() || this.importing()) return;
+    this.exportingJson.set(true);
+    try {
+      const { data: { user } } = await this.supabase.client.auth.getUser();
+      const lists = user ? await this.listsService.getMyLists(user.id) : [];
+      this.exportImportService.exportJson(this.library(), lists);
+      this.toast.success('Respaldo JSON descargado');
+    } catch (e) {
+      console.error('Error exporting JSON backup:', e);
+      this.toast.error('No se pudo generar el respaldo JSON');
+    } finally {
+      this.exportingJson.set(false);
+    }
+  }
+
+  onExportCsv() {
+    if (this.importing()) return;
+    try {
+      this.exportImportService.exportCsv(this.library());
+      this.toast.success('Biblioteca CSV descargada');
+    } catch (e) {
+      console.error('Error exporting CSV library:', e);
+      this.toast.error('No se pudo generar el archivo CSV');
+    }
+  }
+
+  async onJsonFileSelected(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.importing()) return;
+
+    const { data: { user } } = await this.supabase.client.auth.getUser();
+    if (!user) {
+      this.toast.error('Debes iniciar sesión para importar un respaldo');
+      return;
+    }
+
+    this.importing.set(true);
+    this.importMode.set('json');
+    this.importSummary.set(null);
+    this.importProgress.set({ done: 0, total: 0 });
+
+    try {
+      const result = await this.exportImportService.importTrackverseJson(
+        user.id,
+        file,
+        (done, total) => this.importProgress.set({ done, total })
+      );
+
+      const total = result.imported + result.skipped + result.errors;
+      this.importSummary.set({
+        mode: 'json',
+        imported: result.imported,
+        skipped: result.skipped,
+        errors: result.errors,
+        total
+      });
+
+      if (result.imported > 0) {
+        this.toast.success(`Respaldo restaurado: ${result.imported} obras procesadas`);
+        await this.refreshProfile();
+      } else if (result.errors > 0) {
+        this.toast.error('No se pudieron importar las obras del respaldo');
+      } else {
+        this.toast.info('No se encontraron obras válidas en el respaldo');
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Error al importar el respaldo JSON';
+      this.toast.error(message);
+    } finally {
+      this.importing.set(false);
+      this.importMode.set(null);
+      this.importProgress.set(null);
+    }
+  }
+
+  async onLetterboxdFileSelected(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || this.importing()) return;
+
+    const { data: { user } } = await this.supabase.client.auth.getUser();
+    if (!user) {
+      this.toast.error('Debes iniciar sesión para importar desde Letterboxd');
+      return;
+    }
+
+    this.importing.set(true);
+    this.importMode.set('letterboxd');
+    this.importSummary.set(null);
+    this.importProgress.set({ done: 0, total: 0 });
+
+    try {
+      const result = await this.exportImportService.importLetterboxdCsv(
+        user.id,
+        file,
+        (done, total) => this.importProgress.set({ done, total })
+      );
+
+      this.importSummary.set({
+        mode: 'letterboxd',
+        imported: result.imported,
+        skipped: result.skipped,
+        errors: result.errors,
+        total: result.total
+      });
+
+      if (result.imported > 0) {
+        const suffix = result.total > 150 ? ' (límite de 150 por pasada aplicado)' : '';
+        this.toast.success(`Importación completada: ${result.imported} películas importadas${suffix}`);
+        await this.refreshProfile();
+      } else if (result.errors > 0) {
+        this.toast.error('Hubo errores al importar el CSV de Letterboxd');
+      } else {
+        this.toast.info('No se encontraron coincidencias nuevas en el CSV');
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Error al procesar el CSV de Letterboxd';
+      this.toast.error(message);
+    } finally {
+      this.importing.set(false);
+      this.importMode.set(null);
+      this.importProgress.set(null);
     }
   }
 }

@@ -1,0 +1,646 @@
+import { Injectable, inject } from '@angular/core';
+import { MediaService } from './media.service';
+import { SupabaseService } from './supabase.service';
+import {
+  CustomList,
+  MediaStatus,
+  MediaType,
+  UniversalMediaItem
+} from '../models/media';
+
+export interface TrackverseBackupPayload {
+  exported_at: string;
+  app: 'trackverse';
+  version: 1;
+  items: UniversalMediaItem[];
+  lists: CustomList[];
+}
+
+export interface JsonImportResult {
+  imported: number;
+  skipped: number;
+  errors: number;
+}
+
+export interface LetterboxdImportResult {
+  imported: number;
+  skipped: number;
+  errors: number;
+  total: number;
+}
+
+interface LetterboxdEntry {
+  name: string;
+  year: number | null;
+  rating: number | null;
+}
+
+const VALID_MEDIA_TYPES = new Set<MediaType>([
+  'game',
+  'show',
+  'movie',
+  'anime',
+  'book',
+  'manga'
+]);
+
+const VALID_MEDIA_STATUSES = new Set<MediaStatus>([
+  'pending',
+  'watching',
+  'completed',
+  'dropped'
+]);
+
+const MAX_LETTERBOXD_PER_PASS = 150;
+const LETTERBOXD_REQUEST_DELAY_MS = 120;
+
+@Injectable({
+  providedIn: 'root'
+})
+/**
+ * Servicio de portabilidad para exportar e importar la biblioteca de Trackverse
+ * en formatos JSON, CSV estándar y CSV de Letterboxd.
+ */
+export class ExportImportService {
+  private mediaService = inject(MediaService);
+  private supabase = inject(SupabaseService);
+
+  /**
+   * Genera y descarga un respaldo completo en JSON (`trackverse-backup-YYYY-MM-DD.json`).
+   */
+  exportJson(items: UniversalMediaItem[], lists: CustomList[] = []): void {
+    const today = this.getIsoDateStamp();
+    const payload: TrackverseBackupPayload = {
+      exported_at: new Date().toISOString(),
+      app: 'trackverse',
+      version: 1,
+      items,
+      lists
+    };
+
+    const json = JSON.stringify(payload, null, 2);
+    this.triggerDownload(
+      new Blob([json], { type: 'application/json;charset=utf-8' }),
+      `trackverse-backup-${today}.json`
+    );
+  }
+
+  /**
+   * Genera y descarga la biblioteca en CSV UTF-8 con BOM para Excel
+   * (`trackverse-library-YYYY-MM-DD.csv`).
+   */
+  exportCsv(items: UniversalMediaItem[]): void {
+    const today = this.getIsoDateStamp();
+    const headers = [
+      'title',
+      'type',
+      'status',
+      'progress',
+      'total',
+      'rating',
+      'notes',
+      'external_id',
+      'creator',
+      'updated_at'
+    ];
+
+    const rows = items.map((item) => [
+      item.title ?? '',
+      item.type ?? '',
+      item.tracking?.status ?? '',
+      item.tracking?.progress ?? 0,
+      item.metadata?.total_prog ?? '',
+      item.tracking?.rating ?? '',
+      item.tracking?.notes ?? '',
+      item.external_id ?? item.id ?? '',
+      item.metadata?.creator ?? '',
+      item.tracking?.updated_at ?? ''
+    ]);
+
+    const csvLines = [
+      headers.join(','),
+      ...rows.map((row) => row.map((cell) => this.escapeCsvCell(cell)).join(','))
+    ];
+
+    const csvContent = '\uFEFF' + csvLines.join('\r\n');
+    this.triggerDownload(
+      new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }),
+      `trackverse-library-${today}.csv`
+    );
+  }
+
+  /**
+   * Importa un archivo JSON exportado por Trackverse de manera idempotente.
+   */
+  async importTrackverseJson(
+    userId: string,
+    file: File,
+    onProgress?: (done: number, total: number) => void
+  ): Promise<JsonImportResult> {
+    if (!userId) {
+      throw new Error('Usuario no autenticado.');
+    }
+
+    let parsed: unknown;
+    try {
+      const text = await file.text();
+      parsed = JSON.parse(text);
+    } catch {
+      throw new Error('El archivo no contiene JSON válido.');
+    }
+
+    if (!this.isValidBackupPayload(parsed)) {
+      throw new Error('El archivo no corresponde a un respaldo válido de Trackverse.');
+    }
+
+    const rawItems = parsed.items;
+    const total = rawItems.length;
+    let imported = 0;
+    let skipped = 0;
+    let errors = 0;
+
+    onProgress?.(0, total);
+
+    for (let i = 0; i < total; i++) {
+      const raw = rawItems[i];
+      const normalized = this.normalizeBackupItem(raw);
+
+      if (!normalized) {
+        skipped++;
+        onProgress?.(i + 1, total);
+        continue;
+      }
+
+      const status = normalized.status;
+
+      try {
+        const { data, error } = await this.mediaService.trackItem(
+          userId,
+          normalized.item,
+          status
+        );
+
+        if (error || !data?.tracking_id) {
+          errors++;
+          onProgress?.(i + 1, total);
+          continue;
+        }
+
+        const { error: updateError } = await this.mediaService.updateTracking(
+          data.tracking_id,
+          {
+            status,
+            progress: normalized.progress,
+            rating: normalized.rating,
+            notes: normalized.notes
+          }
+        );
+
+        if (updateError) {
+          errors++;
+        } else {
+          imported++;
+        }
+      } catch (e) {
+        console.error('Error importing Trackverse JSON item:', e);
+        errors++;
+      }
+
+      onProgress?.(i + 1, total);
+    }
+
+    return { imported, skipped, errors };
+  }
+
+  /**
+   * Importa películas desde un CSV de Letterboxd (`watched.csv`, `ratings.csv`, `diary.csv`).
+   * Procesa hasta 150 películas por pasada para evitar saturar TMDB.
+   */
+  async importLetterboxdCsv(
+    userId: string,
+    file: File,
+    onProgress?: (done: number, total: number) => void
+  ): Promise<LetterboxdImportResult> {
+    if (!userId) {
+      throw new Error('Usuario no autenticado.');
+    }
+
+    const text = await file.text();
+    const entries = this.parseLetterboxdEntries(text);
+    const total = entries.length;
+    const batch = entries.slice(0, MAX_LETTERBOXD_PER_PASS);
+    const overflowSkipped = Math.max(0, total - batch.length);
+
+    let imported = 0;
+    let skipped = overflowSkipped;
+    let errors = 0;
+
+    onProgress?.(0, batch.length);
+
+    for (let i = 0; i < batch.length; i++) {
+      const entry = batch[i];
+
+      try {
+        const { data, error } = await this.supabase.client.functions.invoke(
+          'search-universal',
+          {
+            body: {
+              query: entry.name,
+              types: ['movie']
+            }
+          }
+        );
+
+        if (error) {
+          errors++;
+          onProgress?.(i + 1, batch.length);
+          await this.delayIfRemaining(i, batch.length);
+          continue;
+        }
+
+        const candidates = Array.isArray(data)
+          ? (data as UniversalMediaItem[]).filter((item) => item.type === 'movie')
+          : [];
+
+        const matched = this.pickBestMovieMatch(candidates, entry.name, entry.year);
+
+        if (!matched) {
+          skipped++;
+          onProgress?.(i + 1, batch.length);
+          await this.delayIfRemaining(i, batch.length);
+          continue;
+        }
+
+        const { data: trackData, error: trackError } = await this.mediaService.trackItem(
+          userId,
+          matched,
+          'completed'
+        );
+
+        if (trackError || !trackData?.tracking_id) {
+          errors++;
+          onProgress?.(i + 1, batch.length);
+          await this.delayIfRemaining(i, batch.length);
+          continue;
+        }
+
+        const updates: { status: MediaStatus; rating?: number } = {
+          status: 'completed'
+        };
+        if (entry.rating !== null) {
+          updates.rating = entry.rating;
+        }
+
+        const { error: updateError } = await this.mediaService.updateTracking(
+          trackData.tracking_id,
+          updates
+        );
+
+        if (updateError) {
+          errors++;
+        } else {
+          imported++;
+        }
+      } catch (e) {
+        console.error('Error importing Letterboxd entry:', entry.name, e);
+        errors++;
+      }
+
+      onProgress?.(i + 1, batch.length);
+      await this.delayIfRemaining(i, batch.length);
+    }
+
+    return { imported, skipped, errors, total };
+  }
+
+  private isValidBackupPayload(value: unknown): value is {
+    app: string;
+    version?: number;
+    items: unknown[];
+  } {
+    if (!value || typeof value !== 'object') return false;
+    const record = value as Record<string, unknown>;
+    if (record['app'] !== 'trackverse') return false;
+    if (record['version'] !== undefined && record['version'] !== 1) return false;
+    return Array.isArray(record['items']);
+  }
+
+  private normalizeBackupItem(raw: unknown): {
+    item: UniversalMediaItem;
+    status: MediaStatus;
+    progress: number;
+    rating: number | null;
+    notes: string | null;
+  } | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const record = raw as Record<string, unknown>;
+
+    const title = typeof record['title'] === 'string' ? record['title'].trim() : '';
+    const type = record['type'];
+    if (!title || typeof type !== 'string' || !VALID_MEDIA_TYPES.has(type as MediaType)) {
+      return null;
+    }
+
+    const externalIdRaw =
+      typeof record['external_id'] === 'string' && record['external_id'].trim()
+        ? record['external_id'].trim()
+        : typeof record['id'] === 'string' && record['id'].trim()
+          ? record['id'].trim()
+          : '';
+
+    if (!externalIdRaw) return null;
+
+    const rawMetadata =
+      record['metadata'] && typeof record['metadata'] === 'object'
+        ? (record['metadata'] as Record<string, unknown>)
+        : {};
+    const rawTracking =
+      record['tracking'] && typeof record['tracking'] === 'object'
+        ? (record['tracking'] as Record<string, unknown>)
+        : {};
+
+    const rawStatus = rawTracking['status'];
+    const status: MediaStatus =
+      typeof rawStatus === 'string' && VALID_MEDIA_STATUSES.has(rawStatus as MediaStatus)
+        ? (rawStatus as MediaStatus)
+        : 'pending';
+
+    const rawProgress = Number(rawTracking['progress']);
+    const progress =
+      Number.isFinite(rawProgress) && rawProgress >= 0 ? rawProgress : 0;
+
+    const rating = this.normalizeHalfStarRating(rawTracking['rating']);
+    const notes =
+      typeof rawTracking['notes'] === 'string' ? rawTracking['notes'] : null;
+
+    const rawTotalProg = Number(rawMetadata['total_prog']);
+    const totalProg =
+      Number.isFinite(rawTotalProg) && rawTotalProg > 0 ? rawTotalProg : null;
+
+    const rawTotalVolumes = Number(rawMetadata['total_volumes']);
+    const totalVolumes =
+      Number.isFinite(rawTotalVolumes) && rawTotalVolumes > 0
+        ? rawTotalVolumes
+        : null;
+
+    const rawYear = Number(rawMetadata['year']);
+    const year = Number.isFinite(rawYear) && rawYear > 0 ? rawYear : null;
+
+    const rawCatalogRating = Number(rawMetadata['rating']);
+    const catalogRating = Number.isFinite(rawCatalogRating) ? rawCatalogRating : null;
+
+    const item: UniversalMediaItem = {
+      id: typeof record['id'] === 'string' && record['id'].trim() ? record['id'] : externalIdRaw,
+      external_id: externalIdRaw,
+      provider: typeof record['provider'] === 'string' ? record['provider'] : undefined,
+      type: type as MediaType,
+      title,
+      cover_url: typeof record['cover_url'] === 'string' ? record['cover_url'] : null,
+      backdrop_url:
+        typeof record['backdrop_url'] === 'string' ? record['backdrop_url'] : null,
+      description:
+        typeof record['description'] === 'string' ? record['description'] : null,
+      metadata: {
+        creator:
+          typeof rawMetadata['creator'] === 'string' ? rawMetadata['creator'] : null,
+        total_prog: totalProg,
+        total_volumes: totalVolumes,
+        year,
+        release_status:
+          typeof rawMetadata['release_status'] === 'string'
+            ? rawMetadata['release_status']
+            : null,
+        extra_info:
+          typeof rawMetadata['extra_info'] === 'string'
+            ? rawMetadata['extra_info']
+            : null,
+        rating: catalogRating
+      }
+    };
+
+    return { item, status, progress, rating, notes };
+  }
+
+  private parseLetterboxdEntries(csvText: string): LetterboxdEntry[] {
+    const rows = this.parseCsvRows(csvText);
+    if (rows.length < 2) {
+      throw new Error('El archivo CSV está vacío o no tiene filas de películas.');
+    }
+
+    const headers = rows[0].map((h) => h.trim().toLowerCase());
+    const nameIdx = headers.indexOf('name');
+    const yearIdx = headers.indexOf('year');
+    const ratingIdx = headers.indexOf('rating');
+
+    if (nameIdx === -1) {
+      throw new Error('El CSV no parece ser de Letterboxd (falta la columna "Name").');
+    }
+
+    const dedupMap = new Map<string, LetterboxdEntry>();
+
+    for (let i = 1; i < rows.length; i++) {
+      const row = rows[i];
+      const name = (row[nameIdx] ?? '').trim();
+      if (!name) continue;
+
+      const yearRaw = yearIdx >= 0 ? (row[yearIdx] ?? '').trim() : '';
+      const parsedYear = /^\d{4}$/.test(yearRaw) ? Number(yearRaw) : null;
+
+      const ratingRaw = ratingIdx >= 0 ? (row[ratingIdx] ?? '').trim() : '';
+      const rating = ratingRaw ? this.normalizeHalfStarRating(ratingRaw) : null;
+
+      const key = `${this.normalizeTitle(name)}::${parsedYear ?? ''}`;
+      const existing = dedupMap.get(key);
+
+      if (!existing) {
+        dedupMap.set(key, { name, year: parsedYear, rating });
+      } else if (rating !== null) {
+        existing.rating = rating;
+      }
+    }
+
+    return Array.from(dedupMap.values());
+  }
+
+  /**
+   * Parsea texto CSV completo respetando comillas dobles, comas internas y saltos de línea.
+   */
+  private parseCsvRows(input: string): string[][] {
+    const text = input.replace(/^\uFEFF/, '');
+    const rows: string[][] = [];
+    let currentRow: string[] = [];
+    let currentField = '';
+    let inQuotes = false;
+
+    for (let i = 0; i < text.length; i++) {
+      const char = text[i];
+
+      if (inQuotes) {
+        if (char === '"') {
+          if (text[i + 1] === '"') {
+            currentField += '"';
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          currentField += char;
+        }
+        continue;
+      }
+
+      if (char === '"') {
+        inQuotes = true;
+      } else if (char === ',') {
+        currentRow.push(currentField);
+        currentField = '';
+      } else if (char === '\r') {
+        if (text[i + 1] === '\n') {
+          i++;
+        }
+        currentRow.push(currentField);
+        if (currentRow.some((cell) => cell.trim() !== '')) {
+          rows.push(currentRow);
+        }
+        currentRow = [];
+        currentField = '';
+      } else if (char === '\n') {
+        currentRow.push(currentField);
+        if (currentRow.some((cell) => cell.trim() !== '')) {
+          rows.push(currentRow);
+        }
+        currentRow = [];
+        currentField = '';
+      } else {
+        currentField += char;
+      }
+    }
+
+    if (currentField.length > 0 || currentRow.length > 0) {
+      currentRow.push(currentField);
+      if (currentRow.some((cell) => cell.trim() !== '')) {
+        rows.push(currentRow);
+      }
+    }
+
+    return rows;
+  }
+
+  private pickBestMovieMatch(
+    candidates: UniversalMediaItem[],
+    name: string,
+    year: number | null
+  ): UniversalMediaItem | null {
+    if (candidates.length === 0) return null;
+
+    const targetTitle = this.normalizeTitle(name);
+    let bestCandidate: UniversalMediaItem | null = null;
+    let bestScore = -1;
+
+    for (let index = 0; index < candidates.length; index++) {
+      const candidate = candidates[index];
+      const candTitle = this.normalizeTitle(candidate.title);
+      const candYear = this.extractCandidateYear(candidate);
+
+      const titleExact = Boolean(targetTitle) && candTitle === targetTitle;
+      const titleContains =
+        Boolean(targetTitle) &&
+        Boolean(candTitle) &&
+        (candTitle.includes(targetTitle) || targetTitle.includes(candTitle));
+
+      const yearExact = year !== null && candYear === year;
+      const yearClose =
+        year !== null && candYear !== null && Math.abs(candYear - year) <= 1;
+      const yearNear =
+        year !== null && candYear !== null && Math.abs(candYear - year) <= 2;
+
+      let score = -1;
+
+      if (year !== null) {
+        if (titleExact && yearExact) score = 100;
+        else if (titleExact && yearClose) score = 90;
+        else if (yearExact && titleContains) score = 85;
+        else if (yearExact) score = 75;
+        else if (titleExact && yearNear) score = 65;
+        else if (yearClose && titleContains) score = 60;
+        else if (yearClose) score = 50;
+        else if (titleExact && candYear === null) score = 40;
+      } else {
+        if (titleExact) score = 90;
+        else if (titleContains) score = 70;
+        else if (index === 0) score = 40;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestCandidate = candidate;
+      }
+    }
+
+    return bestScore >= 40 ? bestCandidate : null;
+  }
+
+  private extractCandidateYear(item: UniversalMediaItem): number | null {
+    const rawYear = item.metadata?.year;
+    if (typeof rawYear === 'number' && Number.isFinite(rawYear) && rawYear > 1800) {
+      return rawYear;
+    }
+
+    const extra = item.metadata?.extra_info;
+    if (typeof extra === 'string') {
+      const match = extra.match(/\b(1[89]\d{2}|20\d{2})\b/);
+      if (match) return Number(match[1]);
+    }
+
+    return null;
+  }
+
+  private normalizeTitle(value: string): string {
+    return value
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  private normalizeHalfStarRating(value: unknown): number | null {
+    if (value === null || value === undefined || value === '') return null;
+    const num = Number(value);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    return Math.min(5, Math.max(0.5, Math.round(num * 2) / 2));
+  }
+
+  private escapeCsvCell(value: unknown): string {
+    if (value === null || value === undefined) return '';
+    const str = String(value);
+    if (/[",\r\n]/.test(str)) {
+      return `"${str.replace(/"/g, '""')}"`;
+    }
+    return str;
+  }
+
+  private getIsoDateStamp(): string {
+    return new Date().toISOString().slice(0, 10);
+  }
+
+  private triggerDownload(blob: Blob, filename: string): void {
+    if (typeof document === 'undefined' || typeof URL === 'undefined') return;
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  private async delayIfRemaining(index: number, length: number): Promise<void> {
+    if (index < length - 1) {
+      await new Promise((resolve) => setTimeout(resolve, LETTERBOXD_REQUEST_DELAY_MS));
+    }
+  }
+}

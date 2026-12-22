@@ -1,9 +1,10 @@
 import { Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterModule } from '@angular/router';
 import { RecommendationService } from './services/recommendation.service';
 import { SupabaseService } from '../../core/supabase.service';
 import { MediaService } from '../../core/media.service';
+import { CalendarEntry, CalendarService } from '../../core/calendar.service';
 import { ToastService } from '../../core/toast.service';
 import { MediaStatus, MediaType, UniversalMediaItem, UserNotification } from '../../models/media';
 import { MediaCardComponent } from '../../shared/components/media-card/media-card.component';
@@ -21,7 +22,7 @@ interface UniverseCategory {
 @Component({
   selector: 'app-home',
   standalone: true,
-  imports: [CommonModule, MediaCardComponent, MediaDetailModalComponent],
+  imports: [CommonModule, RouterModule, MediaCardComponent, MediaDetailModalComponent],
   template: `
     <div class="min-h-screen text-ink px-5 sm:px-8 lg:px-10 py-6 pb-24">
       <div class="max-w-7xl mx-auto">
@@ -617,6 +618,66 @@ interface UniverseCategory {
               </div>
             </section>
 
+            <!-- Compact Upcoming 7 Days Block (only visible if there are entries) -->
+            <section *ngIf="upcomingWeekCards().length > 0">
+              <div class="flex items-center justify-between gap-4 mb-3.5">
+                <h3 class="font-display text-base sm:text-lg font-semibold text-ink flex items-center gap-2.5">
+                  <span class="w-7 h-7 rounded-lg bg-accent/15 border border-accent/25 text-[#818CF8] flex items-center justify-center shrink-0">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="3" y="4" width="18" height="18" rx="2"/>
+                      <path d="M16 2v4"/>
+                      <path d="M8 2v4"/>
+                      <path d="M3 10h18"/>
+                    </svg>
+                  </span>
+                  <span>Próximos 7 días</span>
+                </h3>
+                <a
+                  routerLink="/calendar"
+                  class="text-xs font-medium text-accent hover:text-accent-hover transition-colors shrink-0"
+                >
+                  Ver calendario
+                </a>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <button
+                  *ngFor="let entry of upcomingWeekCards()"
+                  type="button"
+                  (click)="onUpcomingEntryClick(entry)"
+                  class="group text-left rounded-2xl bg-white/[0.035] hover:bg-white/[0.07] backdrop-blur-md border border-white/[0.08] hover:border-white/[0.16] p-3 transition-all flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                >
+                  <div class="w-12 aspect-[2/3] rounded-lg overflow-hidden bg-elevated border border-white/[0.1] shrink-0">
+                    <img
+                      [src]="getUpcomingEntryCover(entry)"
+                      [alt]="entry.parent_title"
+                      loading="lazy"
+                      decoding="async"
+                      (error)="onUpcomingImageError(entry.id)"
+                      class="w-full h-full object-cover transition-transform duration-300 motion-safe:group-hover:scale-105"
+                    >
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5 mb-1">
+                      <span
+                        class="w-1.5 h-1.5 rounded-full shrink-0"
+                        [style.backgroundColor]="getTypeColor(entry.media_type)"
+                      ></span>
+                      <span class="text-[10px] font-semibold uppercase tracking-wider text-gold tabular-nums truncate">
+                        {{ formatUpcomingDateLabel(entry.date) }}
+                      </span>
+                    </div>
+                    <p class="font-display text-xs sm:text-sm font-semibold text-ink group-hover:text-white truncate transition-colors">
+                      {{ entry.parent_title }}
+                    </p>
+                    <p class="text-[11px] text-muted truncate mt-0.5">
+                      {{ entry.subtitle }}
+                    </p>
+                  </div>
+                </button>
+              </div>
+            </section>
+
             <!-- Explora tu universo (6 sleek visual category tiles) -->
             <section>
               <div class="flex items-baseline justify-between mb-4">
@@ -897,12 +958,14 @@ interface UniverseCategory {
 export class HomeComponent implements OnInit {
   recService = inject(RecommendationService);
   mediaService = inject(MediaService);
+  calendarService = inject(CalendarService);
   supabase = inject(SupabaseService);
   toast = inject(ToastService);
   router = inject(Router);
 
   private currentUserId = '';
   private failedBackdrops = signal<Set<string>>(new Set());
+  private failedUpcomingImages = signal<Set<string>>(new Set());
   private discoveryFetched = false;
 
   universeCategories: UniverseCategory[] = [
@@ -976,6 +1039,10 @@ export class HomeComponent implements OnInit {
   notificationsLoading = signal(false);
   syncingUpdates = signal(false);
 
+  // Upcoming 7 days calendar strip
+  upcomingWeek = signal<CalendarEntry[]>([]);
+  upcomingWeekCards = computed(() => this.upcomingWeek().slice(0, 4));
+
   unreadNotifications = computed(() => this.notifications().filter(n => !n.read));
   unreadCount = computed(() => this.unreadNotifications().length);
 
@@ -1036,13 +1103,15 @@ export class HomeComponent implements OnInit {
       this.username.set(session.user.user_metadata?.['full_name']?.split(' ')[0] || 'Viajero');
 
       try {
-        const [library] = await Promise.all([
+        const [library, , upcoming] = await Promise.all([
           this.mediaService.getLibrary(session.user.id),
           this.loadNotifications(session.user.id),
+          this.calendarService.getUpcomingEntries(session.user.id, 0, 7).catch(() => []),
         ]);
 
         loadedLibrary = library;
         this.applyLibraryBuckets(library);
+        this.upcomingWeek.set(upcoming);
       } catch (e) {
         console.error('Error loading library', e);
       }
@@ -1248,6 +1317,44 @@ export class HomeComponent implements OnInit {
 
   onItemClick(item: UniversalMediaItem) {
     this.selectedItem.set(item);
+  }
+
+  onUpcomingEntryClick(entry: CalendarEntry) {
+    if (entry.item) {
+      this.onItemClick(entry.item);
+      return;
+    }
+    this.router.navigate(['/calendar']);
+  }
+
+  getUpcomingEntryCover(entry: CalendarEntry): string {
+    if (this.failedUpcomingImages().has(entry.id) || !entry.cover_url) {
+      return 'assets/placeholder-portrait.svg';
+    }
+    return entry.cover_url;
+  }
+
+  onUpcomingImageError(entryId: string) {
+    this.failedUpcomingImages.update(set => {
+      const next = new Set(set);
+      next.add(entryId);
+      return next;
+    });
+  }
+
+  formatUpcomingDateLabel(dateStr: string): string {
+    const now = new Date();
+    const [ey, em, ed] = dateStr.split('-').map(Number);
+    const diff = Math.round(
+      (Date.UTC(ey, em - 1, ed) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000
+    );
+    if (diff === 0) return 'Hoy';
+    if (diff === 1) return 'Mañana';
+    return new Date(ey, em - 1, ed).toLocaleDateString('es-ES', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short'
+    });
   }
 
   async onQuickIncrement(item: UniversalMediaItem) {

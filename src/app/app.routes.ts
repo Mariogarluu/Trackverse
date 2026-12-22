@@ -30,6 +30,11 @@ export const routes: Routes = [
         canActivate: [AuthGuard, OnboardingGuard]
     },
     {
+        path: 'calendar',
+        loadComponent: () => import('./features/calendar/calendar.component').then(m => m.CalendarComponent),
+        canActivate: [AuthGuard, OnboardingGuard]
+    },
+    {
         path: 'search',
         loadComponent: () => import('./features/search/search.component').then(m => m.SearchComponent),
         canActivate: [AuthGuard, OnboardingGuard]

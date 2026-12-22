@@ -39,6 +39,16 @@ export interface SocialActivityItem {
   cover_url: string | null;
 }
 
+export interface FriendItemOpinion {
+  username: string;
+  avatar_url: string | null;
+  status: MediaStatus;
+  progress: number;
+  rating: number | null;
+  notes: string | null;
+  updated_at: string;
+}
+
 @Injectable({
   providedIn: 'root'
 })
@@ -311,6 +321,90 @@ export class SocialService {
         created_at: row.created_at,
         updated_at: row.updated_at,
         items
+      };
+    });
+  }
+
+  async getFriendsOpinionsForItem(
+    currentUserId: string,
+    itemType: MediaType,
+    externalId: string
+  ): Promise<FriendItemOpinion[]> {
+    const cleanExternalId = externalId?.trim();
+    if (!currentUserId || !cleanExternalId) return [];
+
+    const friendships = await this.getFriendships(currentUserId);
+    const accepted = friendships.filter((f) => f.status === 'accepted');
+    if (accepted.length === 0) return [];
+
+    const friendProfileMap = new Map<string, PublicProfile>();
+    const friendIds: string[] = [];
+    for (const f of accepted) {
+      friendIds.push(f.otherUserId);
+      friendProfileMap.set(f.otherUserId, f.profile);
+    }
+
+    const catalogMapping: Record<
+      MediaType,
+      {
+        table: 'catalog_games' | 'catalog_shows' | 'catalog_books' | 'catalog_movies';
+        fk: 'game_id' | 'show_id' | 'book_id' | 'movie_id';
+      }
+    > = {
+      game: { table: 'catalog_games', fk: 'game_id' },
+      show: { table: 'catalog_shows', fk: 'show_id' },
+      anime: { table: 'catalog_shows', fk: 'show_id' },
+      book: { table: 'catalog_books', fk: 'book_id' },
+      manga: { table: 'catalog_books', fk: 'book_id' },
+      movie: { table: 'catalog_movies', fk: 'movie_id' }
+    };
+
+    const target = catalogMapping[itemType];
+    if (!target) return [];
+
+    const { data: catalogRow, error: catalogError } = await (this.supabase.client
+      .from(target.table) as any)
+      .select('id')
+      .eq('external_id', cleanExternalId)
+      .limit(1)
+      .maybeSingle();
+
+    if (catalogError || !catalogRow?.id) {
+      if (catalogError) {
+        console.error('Error resolving catalog id for friends opinions:', catalogError);
+      }
+      return [];
+    }
+
+    const { data: items, error: itemsError } = await (this.supabase.client
+      .from('user_media_items') as any)
+      .select('user_id, status, progress, rating, notes, updated_at')
+      .in('user_id', friendIds)
+      .eq(target.fk, catalogRow.id)
+      .order('updated_at', { ascending: false });
+
+    if (itemsError || !items) {
+      if (itemsError) {
+        console.error('Error loading friends opinions for item:', itemsError);
+      }
+      return [];
+    }
+
+    return items.map((row: any): FriendItemOpinion => {
+      const profile = friendProfileMap.get(row.user_id);
+      const rating =
+        row.rating !== null && row.rating !== undefined && Number(row.rating) > 0
+          ? Number(row.rating)
+          : null;
+
+      return {
+        username: profile?.username ?? 'Usuario',
+        avatar_url: profile?.avatar_url ?? null,
+        status: row.status,
+        progress: Number(row.progress) || 0,
+        rating,
+        notes: row.notes ?? null,
+        updated_at: row.updated_at
       };
     });
   }
