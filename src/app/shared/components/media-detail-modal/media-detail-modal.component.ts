@@ -13,7 +13,9 @@ import {
    MediaStatus,
    MediaType,
    RelationType,
-   UniversalMediaItem
+   UniversalMediaItem,
+   WatchProviderItem,
+   WatchProvidersEs
 } from '../../../models/media';
 import { MediaService } from '../../../core/media.service';
 import { ListsService } from '../../../core/lists.service';
@@ -154,6 +156,17 @@ interface MangaVolumeGroup {
                 </span>
                 <span *ngIf="releaseStatusText" class="px-2.5 py-0.5 rounded-md text-[10px] uppercase tracking-wider font-medium bg-white/5 text-slate-300 border border-white/10">
                   {{ releaseStatusText }}
+                </span>
+                <span
+                  *ngIf="isInTheaters"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] uppercase tracking-wider font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/35 whitespace-nowrap shrink-0">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+                    <path d="M13 5v2" />
+                    <path d="M13 17v2" />
+                    <path d="M13 11v2" />
+                  </svg>
+                  <span>En cines</span>
                 </span>
                 <span *ngIf="displayRating !== null" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20">
                   <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 fill-current" viewBox="0 0 20 20">
@@ -367,6 +380,129 @@ interface MangaVolumeGroup {
             <span class="animate-spin h-4 w-4 border-2 border-primary border-t-transparent rounded-full"></span>
             <span>Cargando ficha y contenido...</span>
           </div>
+
+          <!-- 0. WHERE TO WATCH IN SPAIN (Movies, Shows & Anime) -->
+          <section
+            *ngIf="!loadingDetails && showWatchProvidersSection"
+            class="mb-7"
+            aria-label="Dónde ver en España">
+            <div class="flex items-center justify-between gap-3 mb-3">
+              <div class="flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="20" height="15" x="2" y="7" rx="2" ry="2" />
+                  <polyline points="17 2 12 7 7 2" />
+                </svg>
+                <h3 class="text-sm font-semibold tracking-wide text-white uppercase">Dónde ver en España</h3>
+              </div>
+              <a
+                *ngIf="watchProvidersEs?.link"
+                [href]="watchProvidersEs!.link"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-slate-200 transition-colors whitespace-nowrap shrink-0">
+                <span>Ver disponibilidad (JustWatch)</span>
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                  <polyline points="15 3 21 3 21 9" />
+                  <line x1="10" x2="21" y1="14" y2="3" />
+                </svg>
+              </a>
+            </div>
+
+            <div class="space-y-3">
+              <!-- Currently in theaters -->
+              <div
+                *ngIf="isInTheaters"
+                class="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3.5 flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  <div class="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />
+                      <path d="m6.2 5.3 3.1 3.9" />
+                      <path d="m12.4 3.4 3.1 4" />
+                      <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                    </svg>
+                  </div>
+                  <div class="min-w-0">
+                    <p class="text-xs font-semibold uppercase tracking-wider text-amber-300">En cines</p>
+                    <p class="text-xs text-slate-200 mt-0.5">
+                      Actualmente en cines<span *ngIf="watchProvidersEs?.theatrical_release_date" class="text-slate-400"> · Estreno {{ formatWatchReleaseDate(watchProvidersEs!.theatrical_release_date) }}</span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Upcoming theatrical release -->
+              <div
+                *ngIf="isUpcomingInTheaters"
+                class="rounded-xl bg-[#181C26] border border-white/10 p-3.5 flex items-center gap-3">
+                <div class="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-300 flex items-center justify-center shrink-0">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+                    <path d="M13 5v2" />
+                    <path d="M13 17v2" />
+                    <path d="M13 11v2" />
+                  </svg>
+                </div>
+                <div class="min-w-0">
+                  <p class="text-xs font-semibold text-white">Próximamente en cines</p>
+                  <p class="text-xs text-slate-400 mt-0.5">
+                    Estreno previsto: {{ formatWatchReleaseDate(watchProvidersEs!.theatrical_release_date) }}
+                  </p>
+                </div>
+              </div>
+
+              <!-- Streaming / Free / Rent & Buy Providers -->
+              <div
+                *ngIf="hasAnyStreamingOrPurchaseProviders"
+                class="rounded-xl bg-[#181C26] border border-white/5 p-4 space-y-3.5">
+                <div *ngIf="watchProvidersEs?.flatrate?.length" class="space-y-2">
+                  <span class="block text-[11px] uppercase tracking-wider font-medium text-slate-400">
+                    Incluido en suscripción
+                  </span>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <img
+                      *ngFor="let provider of watchProvidersEs!.flatrate; trackBy: trackByProviderId"
+                      [src]="provider.logo_url"
+                      [alt]="provider.provider_name"
+                      [title]="provider.provider_name"
+                      loading="lazy"
+                      class="w-9 h-9 rounded-lg border border-white/10 object-cover bg-[#12151C]">
+                  </div>
+                </div>
+
+                <div *ngIf="watchProvidersEs?.free?.length" class="space-y-2">
+                  <span class="block text-[11px] uppercase tracking-wider font-medium text-slate-400">
+                    Gratis / con anuncios
+                  </span>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <img
+                      *ngFor="let provider of watchProvidersEs!.free; trackBy: trackByProviderId"
+                      [src]="provider.logo_url"
+                      [alt]="provider.provider_name"
+                      [title]="provider.provider_name"
+                      loading="lazy"
+                      class="w-9 h-9 rounded-lg border border-white/10 object-cover bg-[#12151C]">
+                  </div>
+                </div>
+
+                <div *ngIf="rentBuyProviders.length > 0" class="space-y-2">
+                  <span class="block text-[11px] uppercase tracking-wider font-medium text-slate-400">
+                    Alquiler / Compra
+                  </span>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <img
+                      *ngFor="let provider of rentBuyProviders; trackBy: trackByProviderId"
+                      [src]="provider.logo_url"
+                      [alt]="provider.provider_name"
+                      [title]="provider.provider_name"
+                      loading="lazy"
+                      class="w-9 h-9 rounded-lg border border-white/10 object-cover bg-[#12151C]">
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
 
           <!-- 1. SHOWS & ANIME: Seasons & Episodes -->
           <section *ngIf="(item.type === 'show' || item.type === 'anime') && details && !loadingDetails && details.seasons?.length" class="mb-7">
@@ -1236,6 +1372,84 @@ export class MediaDetailModalComponent {
       return this.details?.metadata?.release_status || this.item?.metadata?.release_status || null;
    }
 
+   get watchProvidersEs(): WatchProvidersEs | null {
+      if (!this.item || !['movie', 'show', 'anime'].includes(this.item.type)) {
+         return null;
+      }
+      return (this.details?.watch_providers_es as WatchProvidersEs | null | undefined) ?? null;
+   }
+
+   get isInTheaters(): boolean {
+      return this.watchProvidersEs?.in_theaters === true;
+   }
+
+   get isUpcomingInTheaters(): boolean {
+      const wp = this.watchProvidersEs;
+      if (!wp || wp.in_theaters || !wp.theatrical_release_date) return false;
+      const parsed = this.parseDateValue(wp.theatrical_release_date);
+      if (!parsed) return false;
+      const now = new Date();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+      return parsed.getTime() > today.getTime();
+   }
+
+   get rentBuyProviders(): WatchProviderItem[] {
+      const wp = this.watchProvidersEs;
+      if (!wp) return [];
+      const seen = new Set<number>();
+      const combined: WatchProviderItem[] = [];
+      for (const provider of [...(wp.rent ?? []), ...(wp.buy ?? [])]) {
+         if (!provider || typeof provider.provider_id !== 'number' || seen.has(provider.provider_id)) {
+            continue;
+         }
+         seen.add(provider.provider_id);
+         combined.push(provider);
+      }
+      return combined;
+   }
+
+   get hasAnyStreamingOrPurchaseProviders(): boolean {
+      const wp = this.watchProvidersEs;
+      if (!wp) return false;
+      return (
+         (wp.flatrate?.length ?? 0) > 0 ||
+         (wp.free?.length ?? 0) > 0 ||
+         this.rentBuyProviders.length > 0
+      );
+   }
+
+   get showWatchProvidersSection(): boolean {
+      if (!this.watchProvidersEs) return false;
+      return (
+         this.isInTheaters ||
+         this.isUpcomingInTheaters ||
+         this.hasAnyStreamingOrPurchaseProviders
+      );
+   }
+
+   trackByProviderId(_: number, provider: WatchProviderItem): number {
+      return provider.provider_id;
+   }
+
+   private parseDateValue(dateStr: string): Date | null {
+      const isoDateMatch = /^(\d{4})-(\d{2})-(\d{2})/.exec(dateStr.trim());
+      const parsed = isoDateMatch
+         ? new Date(Number(isoDateMatch[1]), Number(isoDateMatch[2]) - 1, Number(isoDateMatch[3]))
+         : new Date(dateStr);
+      return Number.isNaN(parsed.getTime()) ? null : parsed;
+   }
+
+   formatWatchReleaseDate(dateStr: string | null | undefined): string {
+      if (!dateStr) return '';
+      const parsed = this.parseDateValue(dateStr);
+      if (!parsed) return dateStr.slice(0, 10);
+      return parsed.toLocaleDateString('es-ES', {
+         day: 'numeric',
+         month: 'long',
+         year: 'numeric'
+      });
+   }
+
    get showManualProgressInput(): boolean {
       if (!this.item?.tracking) return false;
       if (this.item.type === 'show' || this.item.type === 'anime') return false;
@@ -1836,17 +2050,22 @@ export class MediaDetailModalComponent {
          body['season_number'] = seasonNumber;
       }
 
-      const { data: res, error }: any = await this.supabase.client.functions.invoke('media-details', {
-         body
-      });
+      try {
+         const { data: res, error }: any = await this.supabase.client.functions.invoke('media-details', {
+            body
+         });
 
-      if (error) {
-         console.error('Error al invocar media-details:', error);
+         if (error) {
+            console.error('Error al invocar media-details:', error);
+            return null;
+         }
+
+         // La Edge Function media-details devuelve { data: { ... } }
+         return res?.data ?? null;
+      } catch (e) {
+         console.error('Error al invocar media-details:', e);
          return null;
       }
-
-      // La Edge Function media-details devuelve { data: { ... } }
-      return res?.data ?? null;
    }
 
    private applyRemoteMetadata(item: UniversalMediaItem, remoteData: any) {
@@ -1921,6 +2140,7 @@ export class MediaDetailModalComponent {
 
       // 1. Shows & Anime
       if (item.type === 'show' || item.type === 'anime') {
+         const remotePromise = this.fetchMediaDetails(item.type, extId);
          const { data: trackData } = await this.supabase.client
             .from('user_media_items')
             .select('show_id, show:catalog_shows(total_seasons, total_episodes, backdrop_url, description, release_status)')
@@ -1937,11 +2157,16 @@ export class MediaDetailModalComponent {
             seasons = await this.fetchSeasonsFromDB(showId);
          }
 
-         this.relations = await this.mediaService.getMediaRelations(extId);
-         if (this.relations.length === 0) {
-            const remote = await this.fetchMediaDetails(item.type, extId);
-            if (remote?.relations) this.relations = remote.relations;
-            if (remote?.backdrop_url && !showMeta?.backdrop_url) item.backdrop_url = remote.backdrop_url;
+         const [dbRelations, remote] = await Promise.all([
+            this.mediaService.getMediaRelations(extId),
+            remotePromise
+         ]);
+         this.relations = dbRelations;
+         if (this.relations.length === 0 && remote?.relations) {
+            this.relations = remote.relations;
+         }
+         if (remote?.backdrop_url && !showMeta?.backdrop_url) {
+            item.backdrop_url = remote.backdrop_url;
          }
 
          if (!seasons || seasons.length === 0) {
@@ -1950,6 +2175,7 @@ export class MediaDetailModalComponent {
                backdrop_url: showMeta?.backdrop_url ?? item.backdrop_url ?? null,
                description: showMeta?.description ?? item.description ?? null,
                metadata: { release_status: showMeta?.release_status ?? null },
+               watch_providers_es: remote?.watch_providers_es ?? null,
                seasons: []
             };
          }
@@ -1959,6 +2185,7 @@ export class MediaDetailModalComponent {
             backdrop_url: showMeta?.backdrop_url ?? item.backdrop_url ?? null,
             description: showMeta?.description ?? item.description ?? null,
             metadata: { release_status: showMeta?.release_status ?? null },
+            watch_providers_es: remote?.watch_providers_es ?? null,
             number_of_seasons: showMeta?.total_seasons ?? seasons.length,
             number_of_episodes: showMeta?.total_episodes ?? item.metadata.total_prog,
             seasons: seasons.map((s: any) => ({
@@ -2107,14 +2334,21 @@ export class MediaDetailModalComponent {
          };
       }
 
-      // 5. Movies (Relations + cached metadata)
-      this.relations = await this.mediaService.getMediaRelations(extId);
-      if (item.type === 'movie' && this.relations.length === 0) {
-         const remote = await this.fetchMediaDetails('movie', extId);
-         if (remote) {
-            this.applyRemoteMetadata(item, remote);
-            return remote;
-         }
+      // 5. Movies (Relations + Watch Providers + cached metadata)
+      const [dbRelations, remote] = await Promise.all([
+         this.mediaService.getMediaRelations(extId),
+         item.type === 'movie' ? this.fetchMediaDetails('movie', extId) : Promise.resolve(null)
+      ]);
+      this.relations = dbRelations;
+      if (item.type === 'movie' && remote) {
+         const resolvedRelations = this.relations.length > 0 ? this.relations : (remote.relations ?? []);
+         this.applyRemoteMetadata(item, { ...remote, relations: resolvedRelations });
+         return {
+            ...remote,
+            backdrop_url: item.backdrop_url ?? remote.backdrop_url ?? null,
+            description: item.description ?? remote.description ?? null,
+            watch_providers_es: remote.watch_providers_es ?? null
+         };
       }
 
       return {

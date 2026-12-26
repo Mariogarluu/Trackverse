@@ -107,6 +107,22 @@ export interface MediaChapter {
     user_chapter_id?: string;
 }
 
+export interface WatchProviderItem {
+    provider_id: number;
+    provider_name: string;
+    logo_url: string;
+}
+
+export interface WatchProvidersEs {
+    link: string | null;
+    flatrate: WatchProviderItem[];
+    free: WatchProviderItem[];
+    rent: WatchProviderItem[];
+    buy: WatchProviderItem[];
+    in_theaters: boolean;
+    theatrical_release_date: string | null;
+}
+
 // Combined interface for UI/Search logic
 export interface UniversalMediaItem {
     id: string;

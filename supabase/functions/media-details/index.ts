@@ -79,6 +79,22 @@ interface EpisodeItem {
   runtime: number | null;
 }
 
+interface WatchProviderItem {
+  provider_id: number;
+  provider_name: string;
+  logo_url: string;
+}
+
+interface WatchProvidersEs {
+  link: string | null;
+  flatrate: WatchProviderItem[];
+  free: WatchProviderItem[];
+  rent: WatchProviderItem[];
+  buy: WatchProviderItem[];
+  in_theaters: boolean;
+  theatrical_release_date: string | null;
+}
+
 interface MediaDetailsData {
   provider: string;
   id: string;
@@ -92,6 +108,7 @@ interface MediaDetailsData {
   chapters?: ChapterItem[];
   dlcs?: DlcItem[];
   relations?: RelationItem[];
+  watch_providers_es?: WatchProvidersEs;
 }
 
 // --- Module-level Twitch OAuth token cache ---
@@ -402,6 +419,121 @@ async function fetchGameDetails(externalId: string): Promise<MediaDetailsData | 
   };
 }
 
+function mapTmdbWatchProviders(
+  resultsEs: any,
+  inTheaters = false,
+  theatricalDate: string | null = null,
+): WatchProvidersEs {
+  const mapList = (items: any[]): WatchProviderItem[] => {
+    if (!Array.isArray(items)) return [];
+    const seen = new Set<number>();
+    const mapped: WatchProviderItem[] = [];
+    for (const p of items) {
+      if (
+        typeof p?.provider_id !== "number" ||
+        !p?.provider_name ||
+        !p?.logo_path
+      ) {
+        continue;
+      }
+      if (seen.has(p.provider_id)) continue;
+      seen.add(p.provider_id);
+      mapped.push({
+        provider_id: p.provider_id,
+        provider_name: String(p.provider_name),
+        logo_url: `https://image.tmdb.org/t/p/w92${p.logo_path}`,
+      });
+    }
+    return mapped;
+  };
+
+  const freeCombined = [
+    ...(Array.isArray(resultsEs?.free) ? resultsEs.free : []),
+    ...(Array.isArray(resultsEs?.ads) ? resultsEs.ads : []),
+  ];
+
+  return {
+    link:
+      typeof resultsEs?.link === "string" && resultsEs.link
+        ? resultsEs.link
+        : null,
+    flatrate: mapList(resultsEs?.flatrate),
+    free: mapList(freeCombined),
+    rent: mapList(resultsEs?.rent),
+    buy: mapList(resultsEs?.buy),
+    in_theaters: inTheaters,
+    theatrical_release_date: theatricalDate,
+  };
+}
+
+function parseDateOnlyUtcMs(isoDate: string): number | null {
+  const m = isoDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+function detectMovieTheatricalEs(
+  releaseDatesResults: any,
+  hasFlatrate: boolean,
+): { inTheaters: boolean; theatricalReleaseDate: string | null } {
+  if (!Array.isArray(releaseDatesResults)) {
+    return { inTheaters: false, theatricalReleaseDate: null };
+  }
+
+  const esEntry = releaseDatesResults.find((r: any) => r?.iso_3166_1 === "ES");
+  const esDates: any[] = Array.isArray(esEntry?.release_dates)
+    ? esEntry.release_dates
+    : [];
+
+  const now = new Date();
+  const todayMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  const MS_PER_DAY = 86_400_000;
+  const maxCutoffMs = todayMs + 7 * MS_PER_DAY;
+
+  const candidates: Array<{ dateStr: string; dateMs: number }> = [];
+  for (const item of esDates) {
+    if (item?.type !== 3 && item?.type !== 2) continue;
+    const dateStr = formatIsoDateOnly(item?.release_date);
+    if (!dateStr) continue;
+    const dateMs = parseDateOnlyUtcMs(dateStr);
+    if (dateMs === null) continue;
+    candidates.push({ dateStr, dateMs });
+  }
+
+  if (candidates.length === 0) {
+    return { inTheaters: false, theatricalReleaseDate: null };
+  }
+
+  const withinWindow = candidates
+    .filter((c) => c.dateMs <= maxCutoffMs)
+    .sort((a, b) => b.dateMs - a.dateMs);
+
+  let chosen = withinWindow[0] ?? null;
+  if (!chosen) {
+    const upcoming = candidates
+      .filter((c) => c.dateMs > maxCutoffMs)
+      .sort((a, b) => a.dateMs - b.dateMs);
+    chosen = upcoming[0] ?? null;
+  }
+
+  if (!chosen) {
+    return { inTheaters: false, theatricalReleaseDate: null };
+  }
+
+  const daysSinceRelease = (todayMs - chosen.dateMs) / MS_PER_DAY;
+  const inTheaters =
+    !hasFlatrate && daysSinceRelease >= 0 && daysSinceRelease <= 100;
+
+  return {
+    inTheaters,
+    theatricalReleaseDate: chosen.dateStr,
+  };
+}
+
 // --- 2. Shows (TMDB) ---
 async function fetchShowDetails(
   externalId: string,
@@ -491,7 +623,7 @@ async function fetchShowDetails(
   }
 
   const esRes = await fetchWithTimeout(
-    `https://api.themoviedb.org/3/tv/${tmdbId}?api_key=${apiKey}&language=es-ES&append_to_response=recommendations`,
+    `https://api.themoviedb.org/3/tv/${tmdbId}?api_key=${apiKey}&language=es-ES&append_to_response=recommendations,watch/providers`,
   );
   if (!esRes.ok) throw new Error(`TMDB TV error: ${esRes.status}`);
   const tvEs = await esRes.json();
@@ -549,6 +681,10 @@ async function fetchShowDetails(
 
   const year = tvEs.first_air_date ? tvEs.first_air_date.slice(0, 4) : "";
 
+  const watchProvidersEs = mapTmdbWatchProviders(
+    tvEs["watch/providers"]?.results?.ES,
+  );
+
   return {
     provider: "tmdb",
     id: `show-${tvEs.id}`,
@@ -582,6 +718,7 @@ async function fetchShowDetails(
     },
     seasons,
     relations,
+    watch_providers_es: watchProvidersEs,
   };
 }
 
@@ -593,7 +730,7 @@ async function fetchMovieDetails(externalId: string): Promise<MediaDetailsData |
   const tmdbId = extractNumericId(externalId, /^movie-/);
 
   const esRes = await fetchWithTimeout(
-    `https://api.themoviedb.org/3/movie/${tmdbId}?api_key=${apiKey}&language=es-ES&append_to_response=recommendations`,
+    `https://api.themoviedb.org/3/movie/${tmdbId}?api_key=${apiKey}&language=es-ES&append_to_response=recommendations,watch/providers,release_dates`,
   );
   if (!esRes.ok) {
     if (esRes.status === 404) return null;
@@ -670,6 +807,18 @@ async function fetchMovieDetails(externalId: string): Promise<MediaDetailsData |
   }
 
   const year = movieEs.release_date ? movieEs.release_date.slice(0, 4) : "";
+  const baseProviders = mapTmdbWatchProviders(
+    movieEs["watch/providers"]?.results?.ES,
+  );
+  const { inTheaters, theatricalReleaseDate } = detectMovieTheatricalEs(
+    movieEs.release_dates?.results,
+    baseProviders.flatrate.length > 0,
+  );
+  const watchProvidersEs: WatchProvidersEs = {
+    ...baseProviders,
+    in_theaters: inTheaters,
+    theatrical_release_date: theatricalReleaseDate,
+  };
 
   return {
     provider: "tmdb",
@@ -702,6 +851,7 @@ async function fetchMovieDetails(externalId: string): Promise<MediaDetailsData |
       genres: (movieEs.genres || []).map((g: any) => g.name).filter(Boolean),
     },
     relations: Array.from(relationsMap.values()),
+    watch_providers_es: watchProvidersEs,
   };
 }
 
@@ -1244,6 +1394,107 @@ async function fetchAniListAnimeChain(
     .map((entry) => entry.item);
 }
 
+const ANIME_TMDB_PROVIDERS_TIMEOUT_MS = 4000;
+
+async function fetchAnimeWatchProvidersEs(
+  aniMedia: any,
+): Promise<WatchProvidersEs | undefined> {
+  const apiKey = Deno.env.get("TMDB_API");
+  if (!apiKey) return undefined;
+
+  const baseTitle =
+    cleanText(aniMedia?.title?.english) || cleanText(aniMedia?.title?.romaji);
+  if (!baseTitle) return undefined;
+
+  const deadline = Date.now() + ANIME_TMDB_PROVIDERS_TIMEOUT_MS;
+  try {
+    const searchRemaining = deadline - Date.now();
+    if (searchRemaining <= 0) return undefined;
+
+    const searchUrl =
+      `https://api.themoviedb.org/3/search/tv?api_key=${apiKey}` +
+      `&query=${encodeURIComponent(baseTitle)}&language=es-ES&page=1`;
+    const searchRes = await fetchWithTimeout(searchUrl, {}, searchRemaining);
+    if (!searchRes.ok) return undefined;
+
+    const searchJson = await searchRes.json();
+    const results: any[] = Array.isArray(searchJson?.results)
+      ? searchJson.results
+      : [];
+    if (results.length === 0) return undefined;
+
+    const targets = [
+      aniMedia?.title?.english,
+      aniMedia?.title?.romaji,
+      aniMedia?.title?.native,
+    ]
+      .map((t: unknown) => (typeof t === "string" ? normalizeTitle(t) : ""))
+      .filter(Boolean);
+    const anilistYear: number | null =
+      typeof aniMedia?.seasonYear === "number"
+        ? aniMedia.seasonYear
+        : typeof aniMedia?.startDate?.year === "number"
+          ? aniMedia.startDate.year
+          : null;
+
+    let bestId: number | null = null;
+    let bestScore = 0;
+
+    for (const item of results) {
+      if (typeof item?.id !== "number") continue;
+      const titleScore = Math.max(
+        scoreTitleMatch(typeof item.name === "string" ? item.name : "", targets),
+        scoreTitleMatch(
+          typeof item.original_name === "string" ? item.original_name : "",
+          targets,
+        ),
+      );
+      if (titleScore < 50) continue;
+
+      let score = titleScore;
+      const tmdbYear =
+        typeof item.first_air_date === "string" &&
+        item.first_air_date.length >= 4
+          ? parseInt(item.first_air_date.slice(0, 4), 10)
+          : null;
+      if (anilistYear !== null && tmdbYear !== null && Number.isFinite(tmdbYear)) {
+        const diff = Math.abs(anilistYear - tmdbYear);
+        if (diff === 0) score += 20;
+        else if (diff <= 1) score += 10;
+        else if (diff > 3) score -= 20;
+      }
+
+      if (Array.isArray(item.genre_ids) && item.genre_ids.length > 0) {
+        if (item.genre_ids.includes(16)) score += 15;
+        else score -= 15;
+      }
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestId = item.id;
+      }
+    }
+
+    if (!bestId) return undefined;
+
+    const providersRemaining = deadline - Date.now();
+    if (providersRemaining <= 0) return undefined;
+
+    const providersRes = await fetchWithTimeout(
+      `https://api.themoviedb.org/3/tv/${bestId}/watch/providers?api_key=${apiKey}`,
+      {},
+      providersRemaining,
+    );
+    if (!providersRes.ok) return undefined;
+
+    const providersJson = await providersRes.json();
+    return mapTmdbWatchProviders(providersJson?.results?.ES);
+  } catch (err) {
+    console.warn(`TMDB watch/providers lookup failed for anime-${aniMedia?.id}:`, err);
+    return undefined;
+  }
+}
+
 async function fetchAniListDetails(
   externalId: string,
   mediaKind: "anime" | "manga",
@@ -1363,7 +1614,10 @@ async function fetchAniListDetails(
     "Sin título";
 
   if (mediaKind === "anime") {
-    const chain = await fetchAniListAnimeChain(m.id, m);
+    const [chain, watchProvidersEs] = await Promise.all([
+      fetchAniListAnimeChain(m.id, m),
+      fetchAnimeWatchProvidersEs(m),
+    ]);
     const orderedChain = chain.length > 0 ? chain : [m];
 
     const seasons: SeasonItem[] = orderedChain.map((item: any, idx: number) => {
@@ -1422,6 +1676,7 @@ async function fetchAniListDetails(
       },
       seasons,
       relations,
+      ...(watchProvidersEs ? { watch_providers_es: watchProvidersEs } : {}),
     };
   }
 
