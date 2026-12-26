@@ -137,6 +137,9 @@ export interface UniversalMediaItem {
         total_prog?: number | null; // hours (game) / episodes (show, anime) / minutes (movie) / pages (book) / chapters (manga)
         total_volumes?: number | null;
         year?: number | null;
+        original_title?: string | null;
+        vote_count?: number | null;
+        popularity?: number | null;
         release_status?: string | null;
         extra_info?: string | null; // platform/seasons/type/year
         rating?: number | null;

@@ -31,6 +31,9 @@ interface SearchResultItem {
     total_prog: number | null;
     rating: number | null;
     year: number | null;
+    original_title?: string | null;
+    vote_count?: number | null;
+    popularity?: number | null;
     release_status?: string | null;
     total_volumes?: number | null;
   };
@@ -462,6 +465,9 @@ async function searchTMDB(
           total_prog: null,
           rating,
           year,
+          original_title: cleanText(isMovie ? item.original_title : item.original_name) || null,
+          vote_count: typeof item.vote_count === "number" ? item.vote_count : null,
+          popularity: typeof item.popularity === "number" ? Math.round(item.popularity * 10) / 10 : null,
         },
       },
       altTitles,

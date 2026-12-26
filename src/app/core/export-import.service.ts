@@ -623,6 +623,11 @@ export class ExportImportService {
     return rows;
   }
 
+  private isLikelyExtraOrMakingOf(title: string): boolean {
+    const t = title.toLowerCase();
+    return /\b(making of|behind the scenes|on set of|creating the|visual effects of|featurette|deleted scenes?|bloopers?|gag reel|trailer|teaser|promo|fireplace|watch .* sleep|cinematic saga|in the beginning)\b|\|\s*watch\b/.test(t);
+  }
+
   private pickBestMovieMatch(
     candidates: UniversalMediaItem[],
     name: string,
@@ -631,19 +636,30 @@ export class ExportImportService {
     if (candidates.length === 0) return null;
 
     const targetTitle = this.normalizeTitle(name);
+    const targetLooksExtra = this.isLikelyExtraOrMakingOf(name);
     let bestCandidate: UniversalMediaItem | null = null;
     let bestScore = -1;
 
     for (let index = 0; index < candidates.length; index++) {
       const candidate = candidates[index];
-      const candTitle = this.normalizeTitle(candidate.title);
+      const rawTitle = candidate.title || '';
+      const rawOriginal = candidate.metadata?.original_title || '';
+      const candTitle = this.normalizeTitle(rawTitle);
+      const candOriginal = this.normalizeTitle(rawOriginal);
       const candYear = this.extractCandidateYear(candidate);
 
-      const titleExact = Boolean(targetTitle) && candTitle === targetTitle;
+      const isExtra =
+        !targetLooksExtra &&
+        (this.isLikelyExtraOrMakingOf(rawTitle) || this.isLikelyExtraOrMakingOf(rawOriginal));
+
+      const titleExact =
+        Boolean(targetTitle) &&
+        (candTitle === targetTitle || (Boolean(candOriginal) && candOriginal === targetTitle));
+
       const titleContains =
         Boolean(targetTitle) &&
-        Boolean(candTitle) &&
-        (candTitle.includes(targetTitle) || targetTitle.includes(candTitle));
+        ((Boolean(candTitle) && (candTitle.includes(targetTitle) || targetTitle.includes(candTitle))) ||
+          (Boolean(candOriginal) && (candOriginal.includes(targetTitle) || targetTitle.includes(candOriginal))));
 
       const yearExact = year !== null && candYear === year;
       const yearClose =
@@ -654,19 +670,36 @@ export class ExportImportService {
       let score = -1;
 
       if (year !== null) {
-        if (titleExact && yearExact) score = 100;
-        else if (titleExact && yearClose) score = 90;
+        if (titleExact && yearExact) score = 120;
+        else if (titleExact && yearClose) score = 105;
         else if (yearExact && titleContains) score = 85;
-        else if (yearExact) score = 75;
+        else if (yearExact) score = 70;
         else if (titleExact && yearNear) score = 65;
-        else if (yearClose && titleContains) score = 60;
-        else if (yearClose) score = 50;
+        else if (yearClose && titleContains) score = 55;
         else if (titleExact && candYear === null) score = 40;
       } else {
-        if (titleExact) score = 90;
+        if (titleExact) score = 100;
         else if (titleContains) score = 70;
         else if (index === 0) score = 40;
       }
+
+      if (score < 0) continue;
+
+      // Penalizar fuertemente making of / featurettes / clips si el usuario no lo pidió
+      if (isExtra) {
+        score -= 80;
+      }
+
+      // Desempate por votos / popularidad de TMDB (una película real tiene cientos/miles de votos)
+      const voteCount = Number(candidate.metadata?.vote_count ?? 0);
+      const popularity = Number(candidate.metadata?.popularity ?? 0);
+      if (voteCount >= 1000) score += 25;
+      else if (voteCount >= 200) score += 18;
+      else if (voteCount >= 50) score += 10;
+      else if (voteCount >= 10) score += 4;
+
+      if (popularity >= 20) score += 6;
+      else if (popularity >= 5) score += 3;
 
       if (score > bestScore) {
         bestScore = score;
