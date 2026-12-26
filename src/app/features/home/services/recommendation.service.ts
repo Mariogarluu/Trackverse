@@ -27,8 +27,8 @@ export class RecommendationService {
      * Genera una recomendación aleatoria para el usuario.
      *
      * Prioridad:
-     * 1. Ítems actualmente en estado 'watching' (Viendo/Jugando), para fomentar terminar lo empezado.
-     * 2. Ítems en 'pending' (Pendientes), si no hay nada en curso.
+     * 1. Ítems actualmente en estado 'watching' (En curso) junto con películas en 'pending' (Pendientes).
+     * 2. Resto de ítems en 'pending' (Pendientes), si el grupo anterior está vacío.
      *
      * @param userId El ID del usuario.
      */
@@ -62,14 +62,19 @@ export class RecommendationService {
                 else if (item.status === 'pending') pending.push(universalItem);
             }
 
+            const pendingMovies = pending.filter(item => item.type === 'movie');
+            const pool = [...watching, ...pendingMovies];
+            const candidates = pool.length > 0 ? pool : pending;
+
             let chosen: UniversalMediaItem | null = null;
 
-            if (watching.length > 0) {
-                const idx = Math.floor(Math.random() * watching.length);
-                chosen = watching[idx];
-            } else if (pending.length > 0) {
-                const idx = Math.floor(Math.random() * pending.length);
-                chosen = pending[idx];
+            if (candidates.length > 0) {
+                const currentId = this._recommendation()?.id;
+                const filtered = candidates.length > 1 && currentId
+                    ? candidates.filter(item => item.id !== currentId)
+                    : candidates;
+                const idx = Math.floor(Math.random() * filtered.length);
+                chosen = filtered[idx];
             }
 
             this._recommendation.set(chosen);
