@@ -393,7 +393,7 @@ interface RatingBucket {
                 <h3 class="font-display text-sm font-semibold text-ink">Importar colección</h3>
               </div>
               <p class="text-xs text-muted leading-relaxed">
-                Restaura un respaldo de Trackverse sin duplicados o importa películas desde <span class="text-ink/85">watched.csv</span>, <span class="text-ink/85">ratings.csv</span> o <span class="text-ink/85">diary.csv</span> de Letterboxd (hasta 150 por pasada).
+                Restaura un respaldo de Trackverse sin duplicados o selecciona la <span class="text-ink/85">carpeta completa exportada de Letterboxd</span> (fusiona vistas, valoraciones, reseñas y pendientes automáticamente).
               </p>
             </div>
 
@@ -424,15 +424,29 @@ interface RatingBucket {
                 [class.pointer-events-none]="importing()"
               >
                 <svg class="w-4 h-4 text-[#F59E0B]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="2" y="4" width="20" height="16" rx="2"/>
-                  <path d="M7 4v16"/>
-                  <path d="M17 4v16"/>
-                  <path d="M2 12h20"/>
+                  <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
                 </svg>
-                <span>Importar CSV de Letterboxd</span>
+                <span>Importar carpeta Letterboxd</span>
+                <input
+                  type="file"
+                  webkitdirectory
+                  multiple
+                  class="sr-only"
+                  [disabled]="importing()"
+                  (change)="onLetterboxdFileSelected($event)"
+                >
+              </label>
+
+              <label
+                class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-transparent hover:bg-white/[0.06] border border-hairline text-xs font-medium text-muted hover:text-ink transition-colors cursor-pointer focus-within:ring-2 focus-within:ring-accent/60"
+                [class.opacity-50]="importing()"
+                [class.pointer-events-none]="importing()"
+              >
+                <span>o elegir CSV</span>
                 <input
                   type="file"
                   accept=".csv,text/csv"
+                  multiple
                   class="sr-only"
                   [disabled]="importing()"
                   (change)="onLetterboxdFileSelected($event)"
@@ -777,9 +791,9 @@ export class ProfileComponent implements OnInit {
 
   async onLetterboxdFileSelected(event: Event) {
     const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
+    const files = input.files ? Array.from(input.files) : [];
     input.value = '';
-    if (!file || this.importing()) return;
+    if (files.length === 0 || this.importing()) return;
 
     const { data: { user } } = await this.supabase.client.auth.getUser();
     if (!user) {
@@ -793,9 +807,9 @@ export class ProfileComponent implements OnInit {
     this.importProgress.set({ done: 0, total: 0 });
 
     try {
-      const result = await this.exportImportService.importLetterboxdCsv(
+      const result = await this.exportImportService.importLetterboxdFiles(
         user.id,
-        file,
+        files,
         (done, total) => this.importProgress.set({ done, total })
       );
 

@@ -33,6 +33,8 @@ interface LetterboxdEntry {
   name: string;
   year: number | null;
   rating: number | null;
+  status: MediaStatus;
+  notes: string | null;
 }
 
 const VALID_MEDIA_TYPES = new Set<MediaType>([
@@ -213,20 +215,86 @@ export class ExportImportService {
   }
 
   /**
-   * Importa películas desde un CSV de Letterboxd (`watched.csv`, `ratings.csv`, `diary.csv`).
-   * Procesa hasta 150 películas por pasada para evitar saturar TMDB.
+   * Importa películas desde un CSV individual de Letterboxd (`watched.csv`, `ratings.csv`, `diary.csv`, `watchlist.csv`, `reviews.csv`).
    */
   async importLetterboxdCsv(
     userId: string,
     file: File,
     onProgress?: (done: number, total: number) => void
   ): Promise<LetterboxdImportResult> {
+    return this.importLetterboxdFiles(userId, [file], onProgress);
+  }
+
+  /**
+   * Importa la carpeta exportada completa de Letterboxd (o varios archivos CSV seleccionados).
+   * Fusiona `watched.csv`, `ratings.csv`, `diary.csv`, `reviews.csv` y `watchlist.csv`
+   * ignorando automáticamente `deleted/`, `orphaned/` y `likes/`.
+   */
+  async importLetterboxdFiles(
+    userId: string,
+    files: FileList | File[],
+    onProgress?: (done: number, total: number) => void
+  ): Promise<LetterboxdImportResult> {
     if (!userId) {
       throw new Error('Usuario no autenticado.');
     }
 
-    const text = await file.text();
-    const entries = this.parseLetterboxdEntries(text);
+    const fileArray = Array.from(files);
+    const relevantFiles = fileArray.filter((file) => this.isSupportedLetterboxdFile(file));
+
+    if (relevantFiles.length === 0) {
+      throw new Error(
+        'No se encontraron archivos válidos de Letterboxd (watched.csv, ratings.csv, watchlist.csv, reviews.csv o diary.csv).'
+      );
+    }
+
+    // Orden estable: primero listas vistas/notas/reseñas, después pendientes
+    const priority: Record<string, number> = {
+      'watched.csv': 1,
+      'diary.csv': 2,
+      'ratings.csv': 3,
+      'reviews.csv': 4,
+      'watchlist.csv': 5
+    };
+    relevantFiles.sort((a, b) => {
+      const pa = priority[a.name.toLowerCase()] ?? 10;
+      const pb = priority[b.name.toLowerCase()] ?? 10;
+      return pa - pb;
+    });
+
+    const mergedMap = new Map<string, LetterboxdEntry>();
+
+    for (const file of relevantFiles) {
+      const fileName = file.name.toLowerCase();
+      const text = await file.text();
+      const parsed = this.parseLetterboxdEntries(text, fileName);
+
+      for (const entry of parsed) {
+        const key = `${this.normalizeTitle(entry.name)}::${entry.year ?? ''}`;
+        const existing = mergedMap.get(key);
+
+        if (!existing) {
+          mergedMap.set(key, { ...entry });
+        } else {
+          // Si alguna fuente la marca como vista ('completed'), prevalece sobre 'pending'
+          if (entry.status === 'completed') {
+            existing.status = 'completed';
+          }
+          if (entry.rating !== null) {
+            existing.rating = entry.rating;
+          }
+          if (entry.notes) {
+            existing.notes = entry.notes;
+          }
+        }
+      }
+    }
+
+    const entries = Array.from(mergedMap.values());
+    if (entries.length === 0) {
+      throw new Error('Los archivos de Letterboxd no contienen películas para importar.');
+    }
+
     const total = entries.length;
     const batch = entries.slice(0, MAX_LETTERBOXD_PER_PASS);
     const overflowSkipped = Math.max(0, total - batch.length);
@@ -274,7 +342,7 @@ export class ExportImportService {
         const { data: trackData, error: trackError } = await this.mediaService.trackItem(
           userId,
           matched,
-          'completed'
+          entry.status
         );
 
         if (trackError || !trackData?.tracking_id) {
@@ -284,11 +352,14 @@ export class ExportImportService {
           continue;
         }
 
-        const updates: { status: MediaStatus; rating?: number } = {
-          status: 'completed'
+        const updates: { status: MediaStatus; rating?: number; notes?: string } = {
+          status: entry.status
         };
         if (entry.rating !== null) {
           updates.rating = entry.rating;
+        }
+        if (entry.notes) {
+          updates.notes = entry.notes;
         }
 
         const { error: updateError } = await this.mediaService.updateTracking(
@@ -311,6 +382,25 @@ export class ExportImportService {
     }
 
     return { imported, skipped, errors, total };
+  }
+
+  private isSupportedLetterboxdFile(file: File): boolean {
+    const name = file.name.toLowerCase();
+    if (!name.endsWith('.csv')) return false;
+
+    const relPath = ((file as File & { webkitRelativePath?: string }).webkitRelativePath || '').toLowerCase();
+    // Ignorar subcarpetas no deseadas del ZIP de Letterboxd
+    if (/(^|\/)(deleted|orphaned|likes)\//.test(relPath)) {
+      return false;
+    }
+
+    // Si viene de una carpeta, aceptar solo los CSV útiles de la raíz de exportación
+    if (relPath) {
+      return ['watched.csv', 'ratings.csv', 'watchlist.csv', 'reviews.csv', 'diary.csv'].includes(name);
+    }
+
+    // Si es un CSV suelto elegido manualmente, aceptarlo
+    return true;
   }
 
   private isValidBackupPayload(value: unknown): value is {
@@ -421,21 +511,23 @@ export class ExportImportService {
     return { item, status, progress, rating, notes };
   }
 
-  private parseLetterboxdEntries(csvText: string): LetterboxdEntry[] {
+  private parseLetterboxdEntries(csvText: string, fileName = ''): LetterboxdEntry[] {
     const rows = this.parseCsvRows(csvText);
     if (rows.length < 2) {
-      throw new Error('El archivo CSV está vacío o no tiene filas de películas.');
+      return [];
     }
 
     const headers = rows[0].map((h) => h.trim().toLowerCase());
     const nameIdx = headers.indexOf('name');
     const yearIdx = headers.indexOf('year');
     const ratingIdx = headers.indexOf('rating');
+    const reviewIdx = headers.indexOf('review');
 
     if (nameIdx === -1) {
-      throw new Error('El CSV no parece ser de Letterboxd (falta la columna "Name").');
+      return [];
     }
 
+    const defaultStatus: MediaStatus = fileName.includes('watchlist') ? 'pending' : 'completed';
     const dedupMap = new Map<string, LetterboxdEntry>();
 
     for (let i = 1; i < rows.length; i++) {
@@ -449,13 +541,18 @@ export class ExportImportService {
       const ratingRaw = ratingIdx >= 0 ? (row[ratingIdx] ?? '').trim() : '';
       const rating = ratingRaw ? this.normalizeHalfStarRating(ratingRaw) : null;
 
+      const reviewRaw = reviewIdx >= 0 ? (row[reviewIdx] ?? '').trim() : '';
+      const notes = reviewRaw || null;
+
       const key = `${this.normalizeTitle(name)}::${parsedYear ?? ''}`;
       const existing = dedupMap.get(key);
 
       if (!existing) {
-        dedupMap.set(key, { name, year: parsedYear, rating });
-      } else if (rating !== null) {
-        existing.rating = rating;
+        dedupMap.set(key, { name, year: parsedYear, rating, status: defaultStatus, notes });
+      } else {
+        if (defaultStatus === 'completed') existing.status = 'completed';
+        if (rating !== null) existing.rating = rating;
+        if (notes) existing.notes = notes;
       }
     }
 
