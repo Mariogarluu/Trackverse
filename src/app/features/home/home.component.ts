@@ -869,7 +869,7 @@ interface UniverseCategory {
             <div *ngIf="!isLibraryEmpty()" class="space-y-10">
               <!-- En curso -->
               <section *ngIf="watching().length > 0">
-                <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center justify-between gap-3 mb-3">
                   <h3 class="font-display text-lg sm:text-xl font-semibold tracking-tight text-ink flex items-center gap-2.5">
                     <span class="w-7 h-7 rounded-lg bg-[#38BDF8]/15 border border-[#38BDF8]/25 text-[#38BDF8] flex items-center justify-center">
                       <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -878,11 +878,37 @@ interface UniverseCategory {
                       </svg>
                     </span>
                     <span>En curso</span>
+                    <span class="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] font-display text-xs text-muted tabular-nums">{{ watching().length }}</span>
                   </h3>
-                  <span class="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] font-display text-xs text-muted tabular-nums">{{ watching().length }}</span>
+                  <div class="flex items-center gap-1.5">
+                    <ng-container *ngIf="!isSectionExpanded('watching') && watching().length > 2">
+                      <button type="button" (click)="scrollRow(watchingRow, -1)" aria-label="Desplazar izquierda" class="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg bg-surface hover:bg-elevated border border-hairline text-muted hover:text-ink transition-colors">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                      </button>
+                      <button type="button" (click)="scrollRow(watchingRow, 1)" aria-label="Desplazar derecha" class="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg bg-surface hover:bg-elevated border border-hairline text-muted hover:text-ink transition-colors">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                      </button>
+                    </ng-container>
+                    <button
+                      *ngIf="watching().length > 2"
+                      type="button"
+                      (click)="toggleSectionExpanded('watching')"
+                      class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-surface hover:bg-elevated border border-hairline text-xs font-medium text-muted hover:text-ink transition-colors whitespace-nowrap"
+                    >
+                      <span>{{ isSectionExpanded('watching') ? 'Contraer' : 'Expandir' }}</span>
+                    </button>
+                  </div>
                 </div>
-                <div class="flex overflow-x-auto gap-4 pt-2 pb-4 -mx-5 px-5 sm:mx-0 sm:px-0 scrollbar-hide snap-x">
-                  <div *ngFor="let item of watching()" class="snap-start shrink-0 w-[148px] sm:w-[168px] md:w-[184px]">
+                <div
+                  #watchingRow
+                  [ngClass]="isSectionExpanded('watching')
+                    ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4 pt-2 pb-4'
+                    : 'flex overflow-x-auto gap-4 pt-2 pb-4 -mx-5 px-5 sm:mx-0 sm:px-0 scrollbar-hide snap-x scroll-smooth'"
+                >
+                  <div
+                    *ngFor="let item of watching()"
+                    [ngClass]="isSectionExpanded('watching') ? 'min-w-0' : 'snap-start shrink-0 w-[148px] sm:w-[168px] md:w-[184px]'"
+                  >
                     <app-media-card
                       [item]="item"
                       [enableQuickActions]="true"
@@ -896,7 +922,7 @@ interface UniverseCategory {
 
               <!-- Pendientes -->
               <section *ngIf="pending().length > 0">
-                <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center justify-between gap-3 mb-3">
                   <h3 class="font-display text-lg sm:text-xl font-semibold tracking-tight text-ink flex items-center gap-2.5">
                     <span class="w-7 h-7 rounded-lg bg-[#F59E0B]/15 border border-[#F59E0B]/25 text-[#F59E0B] flex items-center justify-center">
                       <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -904,11 +930,37 @@ interface UniverseCategory {
                       </svg>
                     </span>
                     <span>Pendientes</span>
+                    <span class="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] font-display text-xs text-muted tabular-nums">{{ pending().length }}</span>
                   </h3>
-                  <span class="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] font-display text-xs text-muted tabular-nums">{{ pending().length }}</span>
+                  <div class="flex items-center gap-1.5">
+                    <ng-container *ngIf="!isSectionExpanded('pending') && pending().length > 2">
+                      <button type="button" (click)="scrollRow(pendingRow, -1)" aria-label="Desplazar izquierda" class="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg bg-surface hover:bg-elevated border border-hairline text-muted hover:text-ink transition-colors">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                      </button>
+                      <button type="button" (click)="scrollRow(pendingRow, 1)" aria-label="Desplazar derecha" class="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg bg-surface hover:bg-elevated border border-hairline text-muted hover:text-ink transition-colors">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                      </button>
+                    </ng-container>
+                    <button
+                      *ngIf="pending().length > 2"
+                      type="button"
+                      (click)="toggleSectionExpanded('pending')"
+                      class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-surface hover:bg-elevated border border-hairline text-xs font-medium text-muted hover:text-ink transition-colors whitespace-nowrap"
+                    >
+                      <span>{{ isSectionExpanded('pending') ? 'Contraer' : 'Expandir' }}</span>
+                    </button>
+                  </div>
                 </div>
-                <div class="flex overflow-x-auto gap-4 pt-2 pb-4 -mx-5 px-5 sm:mx-0 sm:px-0 scrollbar-hide snap-x">
-                  <div *ngFor="let item of pending()" class="snap-start shrink-0 w-[148px] sm:w-[168px] md:w-[184px]">
+                <div
+                  #pendingRow
+                  [ngClass]="isSectionExpanded('pending')
+                    ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4 pt-2 pb-4'
+                    : 'flex overflow-x-auto gap-4 pt-2 pb-4 -mx-5 px-5 sm:mx-0 sm:px-0 scrollbar-hide snap-x scroll-smooth'"
+                >
+                  <div
+                    *ngFor="let item of pending()"
+                    [ngClass]="isSectionExpanded('pending') ? 'min-w-0' : 'snap-start shrink-0 w-[148px] sm:w-[168px] md:w-[184px]'"
+                  >
                     <app-media-card
                       [item]="item"
                       [enableQuickActions]="true"
@@ -922,7 +974,7 @@ interface UniverseCategory {
 
               <!-- Completados -->
               <section *ngIf="completed().length > 0">
-                <div class="flex items-center justify-between mb-3">
+                <div class="flex items-center justify-between gap-3 mb-3">
                   <h3 class="font-display text-lg sm:text-xl font-semibold tracking-tight text-ink flex items-center gap-2.5">
                     <span class="w-7 h-7 rounded-lg bg-[#34D399]/15 border border-[#34D399]/25 text-[#34D399] flex items-center justify-center">
                       <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -931,11 +983,37 @@ interface UniverseCategory {
                       </svg>
                     </span>
                     <span>Completados</span>
+                    <span class="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] font-display text-xs text-muted tabular-nums">{{ completed().length }}</span>
                   </h3>
-                  <span class="px-2 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] font-display text-xs text-muted tabular-nums">{{ completed().length }}</span>
+                  <div class="flex items-center gap-1.5">
+                    <ng-container *ngIf="!isSectionExpanded('completed') && completed().length > 2">
+                      <button type="button" (click)="scrollRow(completedRow, -1)" aria-label="Desplazar izquierda" class="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg bg-surface hover:bg-elevated border border-hairline text-muted hover:text-ink transition-colors">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                      </button>
+                      <button type="button" (click)="scrollRow(completedRow, 1)" aria-label="Desplazar derecha" class="hidden sm:inline-flex items-center justify-center w-8 h-8 rounded-lg bg-surface hover:bg-elevated border border-hairline text-muted hover:text-ink transition-colors">
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                      </button>
+                    </ng-container>
+                    <button
+                      *ngIf="completed().length > 2"
+                      type="button"
+                      (click)="toggleSectionExpanded('completed')"
+                      class="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-surface hover:bg-elevated border border-hairline text-xs font-medium text-muted hover:text-ink transition-colors whitespace-nowrap"
+                    >
+                      <span>{{ isSectionExpanded('completed') ? 'Contraer' : 'Expandir' }}</span>
+                    </button>
+                  </div>
                 </div>
-                <div class="flex overflow-x-auto gap-4 pt-2 pb-4 -mx-5 px-5 sm:mx-0 sm:px-0 scrollbar-hide snap-x">
-                  <div *ngFor="let item of completed()" class="snap-start shrink-0 w-[148px] sm:w-[168px] md:w-[184px]">
+                <div
+                  #completedRow
+                  [ngClass]="isSectionExpanded('completed')
+                    ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4 pt-2 pb-4'
+                    : 'flex overflow-x-auto gap-4 pt-2 pb-4 -mx-5 px-5 sm:mx-0 sm:px-0 scrollbar-hide snap-x scroll-smooth'"
+                >
+                  <div
+                    *ngFor="let item of completed()"
+                    [ngClass]="isSectionExpanded('completed') ? 'min-w-0' : 'snap-start shrink-0 w-[148px] sm:w-[168px] md:w-[184px]'"
+                  >
                     <app-media-card
                       [item]="item"
                       [enableQuickActions]="true"
@@ -1570,6 +1648,28 @@ export class HomeComponent implements OnInit {
     const total = item.metadata?.total_prog;
     if (!total || total <= 0) return 0;
     return Math.min(Math.round((current / total) * 100), 100);
+  }
+
+  expandedSections = signal<Set<'watching' | 'pending' | 'completed'>>(new Set());
+
+  isSectionExpanded(section: 'watching' | 'pending' | 'completed'): boolean {
+    return this.expandedSections().has(section);
+  }
+
+  toggleSectionExpanded(section: 'watching' | 'pending' | 'completed'): void {
+    const next = new Set(this.expandedSections());
+    if (next.has(section)) {
+      next.delete(section);
+    } else {
+      next.add(section);
+    }
+    this.expandedSections.set(next);
+  }
+
+  scrollRow(el: HTMLElement | null | undefined, direction: -1 | 1): void {
+    if (!el) return;
+    const distance = Math.max(360, Math.round(el.clientWidth * 0.78));
+    el.scrollBy({ left: direction * distance, behavior: 'smooth' });
   }
 
   formatRelativeDate(iso: string): string {
