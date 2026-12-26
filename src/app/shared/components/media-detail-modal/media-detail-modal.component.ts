@@ -186,6 +186,121 @@ interface MangaVolumeGroup {
                 <span *ngIf="item.metadata?.extra_info" class="text-slate-400">{{ item.metadata.extra_info }}</span>
               </p>
             </div>
+
+            <!-- Compact Where to Watch in Spain (right of title) -->
+            <aside
+              *ngIf="!loadingDetails && showWatchProvidersSection"
+              aria-label="Dónde ver en España"
+              class="w-full sm:w-auto sm:max-w-[260px] shrink-0 rounded-xl bg-[#0B0D12]/70 backdrop-blur-md border border-white/10 p-3 space-y-2.5 shadow-lg">
+              <div class="flex items-center justify-between gap-3">
+                <span class="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-300">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 text-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect width="20" height="15" x="2" y="7" rx="2" ry="2" />
+                    <polyline points="17 2 12 7 7 2" />
+                  </svg>
+                  <span>Dónde ver (ES)</span>
+                </span>
+                <a
+                  *ngIf="watchProvidersEs?.link"
+                  [href]="watchProvidersEs!.link"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title="Ver disponibilidad en JustWatch"
+                  aria-label="Ver disponibilidad en JustWatch"
+                  class="inline-flex items-center gap-1 text-[10px] font-medium text-slate-400 hover:text-white transition-colors shrink-0">
+                  <span>JustWatch</span>
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+                    <polyline points="15 3 21 3 21 9" />
+                    <line x1="10" x2="21" y1="14" y2="3" />
+                  </svg>
+                </a>
+              </div>
+
+              <!-- Currently in theaters -->
+              <div
+                *ngIf="isInTheaters"
+                class="flex items-center gap-2 rounded-lg bg-amber-500/12 border border-amber-500/30 px-2.5 py-1.5">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-amber-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />
+                  <path d="m6.2 5.3 3.1 3.9" />
+                  <path d="m12.4 3.4 3.1 4" />
+                  <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                </svg>
+                <div class="min-w-0 leading-tight">
+                  <p class="text-[11px] font-semibold text-amber-300">En cines</p>
+                  <p *ngIf="watchProvidersEs?.theatrical_release_date" class="text-[10px] text-slate-300 truncate">
+                    Estreno {{ formatWatchReleaseDate(watchProvidersEs!.theatrical_release_date) }}
+                  </p>
+                </div>
+              </div>
+
+              <!-- Upcoming theatrical release -->
+              <div
+                *ngIf="isUpcomingInTheaters"
+                class="flex items-center gap-2 rounded-lg bg-white/[0.04] border border-white/10 px-2.5 py-1.5">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-amber-300 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+                  <path d="M13 5v2" />
+                  <path d="M13 17v2" />
+                  <path d="M13 11v2" />
+                </svg>
+                <div class="min-w-0 leading-tight">
+                  <p class="text-[11px] font-semibold text-white">Próximamente en cines</p>
+                  <p class="text-[10px] text-slate-400 truncate">
+                    {{ formatWatchReleaseDate(watchProvidersEs!.theatrical_release_date) }}
+                  </p>
+                </div>
+              </div>
+
+              <!-- Streaming / Free / Rent & Buy Providers -->
+              <div *ngIf="hasAnyStreamingOrPurchaseProviders" class="space-y-2">
+                <div *ngIf="watchProvidersEs?.flatrate?.length" class="space-y-1">
+                  <span class="block text-[9px] uppercase tracking-wider font-medium text-slate-400">
+                    Suscripción
+                  </span>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <img
+                      *ngFor="let provider of watchProvidersEs!.flatrate; trackBy: trackByProviderId"
+                      [src]="provider.logo_url"
+                      [alt]="provider.provider_name"
+                      [title]="provider.provider_name"
+                      loading="lazy"
+                      class="w-7 h-7 rounded-md border border-white/10 object-cover bg-[#12151C]">
+                  </div>
+                </div>
+
+                <div *ngIf="watchProvidersEs?.free?.length" class="space-y-1">
+                  <span class="block text-[9px] uppercase tracking-wider font-medium text-slate-400">
+                    Gratis
+                  </span>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <img
+                      *ngFor="let provider of watchProvidersEs!.free; trackBy: trackByProviderId"
+                      [src]="provider.logo_url"
+                      [alt]="provider.provider_name"
+                      [title]="provider.provider_name"
+                      loading="lazy"
+                      class="w-7 h-7 rounded-md border border-white/10 object-cover bg-[#12151C]">
+                  </div>
+                </div>
+
+                <div *ngIf="rentBuyProviders.length > 0" class="space-y-1">
+                  <span class="block text-[9px] uppercase tracking-wider font-medium text-slate-400">
+                    Alquiler / Compra
+                  </span>
+                  <div class="flex flex-wrap items-center gap-1.5">
+                    <img
+                      *ngFor="let provider of rentBuyProviders; trackBy: trackByProviderId"
+                      [src]="provider.logo_url"
+                      [alt]="provider.provider_name"
+                      [title]="provider.provider_name"
+                      loading="lazy"
+                      class="w-7 h-7 rounded-md border border-white/10 object-cover bg-[#12151C]">
+                  </div>
+                </div>
+              </div>
+            </aside>
           </div>
 
           <!-- Synopsis -->
@@ -380,129 +495,6 @@ interface MangaVolumeGroup {
             <span class="animate-spin h-4 w-4 border-2 border-primary border-t-transparent rounded-full"></span>
             <span>Cargando ficha y contenido...</span>
           </div>
-
-          <!-- 0. WHERE TO WATCH IN SPAIN (Movies, Shows & Anime) -->
-          <section
-            *ngIf="!loadingDetails && showWatchProvidersSection"
-            class="mb-7"
-            aria-label="Dónde ver en España">
-            <div class="flex items-center justify-between gap-3 mb-3">
-              <div class="flex items-center gap-2">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect width="20" height="15" x="2" y="7" rx="2" ry="2" />
-                  <polyline points="17 2 12 7 7 2" />
-                </svg>
-                <h3 class="text-sm font-semibold tracking-wide text-white uppercase">Dónde ver en España</h3>
-              </div>
-              <a
-                *ngIf="watchProvidersEs?.link"
-                [href]="watchProvidersEs!.link"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-slate-200 transition-colors whitespace-nowrap shrink-0">
-                <span>Ver disponibilidad (JustWatch)</span>
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
-                  <polyline points="15 3 21 3 21 9" />
-                  <line x1="10" x2="21" y1="14" y2="3" />
-                </svg>
-              </a>
-            </div>
-
-            <div class="space-y-3">
-              <!-- Currently in theaters -->
-              <div
-                *ngIf="isInTheaters"
-                class="rounded-xl bg-amber-500/10 border border-amber-500/25 p-3.5 flex items-center justify-between gap-3">
-                <div class="flex items-center gap-3 min-w-0">
-                  <div class="w-9 h-9 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center shrink-0">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                      <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />
-                      <path d="m6.2 5.3 3.1 3.9" />
-                      <path d="m12.4 3.4 3.1 4" />
-                      <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-                    </svg>
-                  </div>
-                  <div class="min-w-0">
-                    <p class="text-xs font-semibold uppercase tracking-wider text-amber-300">En cines</p>
-                    <p class="text-xs text-slate-200 mt-0.5">
-                      Actualmente en cines<span *ngIf="watchProvidersEs?.theatrical_release_date" class="text-slate-400"> · Estreno {{ formatWatchReleaseDate(watchProvidersEs!.theatrical_release_date) }}</span>
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Upcoming theatrical release -->
-              <div
-                *ngIf="isUpcomingInTheaters"
-                class="rounded-xl bg-[#181C26] border border-white/10 p-3.5 flex items-center gap-3">
-                <div class="w-9 h-9 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-300 flex items-center justify-center shrink-0">
-                  <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
-                    <path d="M13 5v2" />
-                    <path d="M13 17v2" />
-                    <path d="M13 11v2" />
-                  </svg>
-                </div>
-                <div class="min-w-0">
-                  <p class="text-xs font-semibold text-white">Próximamente en cines</p>
-                  <p class="text-xs text-slate-400 mt-0.5">
-                    Estreno previsto: {{ formatWatchReleaseDate(watchProvidersEs!.theatrical_release_date) }}
-                  </p>
-                </div>
-              </div>
-
-              <!-- Streaming / Free / Rent & Buy Providers -->
-              <div
-                *ngIf="hasAnyStreamingOrPurchaseProviders"
-                class="rounded-xl bg-[#181C26] border border-white/5 p-4 space-y-3.5">
-                <div *ngIf="watchProvidersEs?.flatrate?.length" class="space-y-2">
-                  <span class="block text-[11px] uppercase tracking-wider font-medium text-slate-400">
-                    Incluido en suscripción
-                  </span>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <img
-                      *ngFor="let provider of watchProvidersEs!.flatrate; trackBy: trackByProviderId"
-                      [src]="provider.logo_url"
-                      [alt]="provider.provider_name"
-                      [title]="provider.provider_name"
-                      loading="lazy"
-                      class="w-9 h-9 rounded-lg border border-white/10 object-cover bg-[#12151C]">
-                  </div>
-                </div>
-
-                <div *ngIf="watchProvidersEs?.free?.length" class="space-y-2">
-                  <span class="block text-[11px] uppercase tracking-wider font-medium text-slate-400">
-                    Gratis / con anuncios
-                  </span>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <img
-                      *ngFor="let provider of watchProvidersEs!.free; trackBy: trackByProviderId"
-                      [src]="provider.logo_url"
-                      [alt]="provider.provider_name"
-                      [title]="provider.provider_name"
-                      loading="lazy"
-                      class="w-9 h-9 rounded-lg border border-white/10 object-cover bg-[#12151C]">
-                  </div>
-                </div>
-
-                <div *ngIf="rentBuyProviders.length > 0" class="space-y-2">
-                  <span class="block text-[11px] uppercase tracking-wider font-medium text-slate-400">
-                    Alquiler / Compra
-                  </span>
-                  <div class="flex flex-wrap items-center gap-2">
-                    <img
-                      *ngFor="let provider of rentBuyProviders; trackBy: trackByProviderId"
-                      [src]="provider.logo_url"
-                      [alt]="provider.provider_name"
-                      [title]="provider.provider_name"
-                      loading="lazy"
-                      class="w-9 h-9 rounded-lg border border-white/10 object-cover bg-[#12151C]">
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
 
           <!-- 1. SHOWS & ANIME: Seasons & Episodes -->
           <section *ngIf="(item.type === 'show' || item.type === 'anime') && details && !loadingDetails && details.seasons?.length" class="mb-7">
