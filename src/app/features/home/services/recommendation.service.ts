@@ -339,6 +339,14 @@ export class RecommendationService {
         return null;
     }
 
+    async dismissCurrent(userId: string) {
+        const current = this._recommendation();
+        if (current) {
+            this.pushShuffleHistory(current.id);
+        }
+        await this.rollDice(userId);
+    }
+
     clearRecommendation() {
         this._recommendation.set(null);
         this._episodeSuggestion.set(null);

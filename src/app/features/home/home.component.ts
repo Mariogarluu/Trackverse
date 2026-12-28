@@ -535,6 +535,15 @@ interface UniverseCategory {
                   </button>
                   <button
                     type="button"
+                    (click)="onDismissRecommendation()"
+                    aria-label="Descartar recomendación"
+                    title="Descartar y ver otra"
+                    class="px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-red-500/15 border border-white/[0.1] hover:border-red-500/30 text-xs font-medium text-muted hover:text-red-300 transition-colors shrink-0"
+                  >
+                    Descartar
+                  </button>
+                  <button
+                    type="button"
                     (click)="onShuffle()"
                     aria-label="Otra sugerencia"
                     title="Otra sugerencia"
@@ -866,17 +875,42 @@ interface UniverseCategory {
                   : 'flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scroll-smooth scrollbar-hide'"
               >
                 <div
-                  *ngFor="let entry of forYouService.items()"
-                  class="space-y-1.5"
+                  *ngFor="let entry of forYouService.items(); let i = index"
+                  class="space-y-1.5 group/fy"
                   [ngClass]="isSectionExpanded('forYou') ? '' : 'w-[150px] sm:w-[172px] shrink-0 snap-start'"
                 >
                   <app-media-card
                     [item]="entry.item"
-                    (cardClick)="onItemClick(entry.item)"
+                    (click)="onItemClick(entry.item)"
                   ></app-media-card>
                   <p class="text-[10px] text-muted truncate px-0.5" [title]="entry.reason">
                     {{ entry.reason }}
                   </p>
+                  <div class="flex items-center gap-1.5 px-0.5">
+                    <button
+                      type="button"
+                      (click)="onQuickAddForYou(entry, $event)"
+                      [disabled]="addingForYouKeys().has(forYouService.itemKey(entry.item))"
+                      class="flex-1 inline-flex items-center justify-center gap-1 px-2 py-1 rounded-lg bg-white/[0.05] hover:bg-accent/20 border border-white/[0.08] hover:border-accent/35 text-[10px] font-medium text-ink/90 hover:text-white transition-colors disabled:opacity-50"
+                      title="Añadir rápido como Pendiente"
+                    >
+                      <svg class="w-3 h-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M5 12h14"/><path d="M12 5v14"/>
+                      </svg>
+                      <span>Pendiente</span>
+                    </button>
+                    <button
+                      type="button"
+                      (click)="onDismissForYou(entry, i, $event)"
+                      aria-label="No me interesa"
+                      title="No me interesa"
+                      class="w-7 h-6 rounded-lg bg-white/[0.04] hover:bg-red-500/15 border border-white/[0.08] hover:border-red-500/30 flex items-center justify-center text-muted hover:text-red-300 transition-colors shrink-0"
+                    >
+                      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+                      </svg>
+                    </button>
+                  </div>
                 </div>
               </div>
             </section>
@@ -1533,6 +1567,52 @@ export class HomeComponent implements OnInit {
     const { data: { session } } = await this.supabase.client.auth.getSession();
     if (session?.user) {
       this.recService.rollDice(session.user.id);
+    }
+  }
+
+  addingForYouKeys = signal<Set<string>>(new Set());
+
+  async onDismissRecommendation() {
+    const { data: { session } } = await this.supabase.client.auth.getSession();
+    if (!session?.user) return;
+    await this.recService.dismissCurrent(session.user.id);
+    this.toast.info('Sugerencia descartada');
+  }
+
+  onDismissForYou(entry: any, index: number, event: Event) {
+    event.stopPropagation();
+    this.forYouService.dismissItem(entry);
+    this.toast.info(`"${entry.item.title}" ocultada de Para ti`, {
+      label: 'Deshacer',
+      callback: () => this.forYouService.undoDismiss(entry, index)
+    });
+  }
+
+  async onQuickAddForYou(entry: any, event: Event) {
+    event.stopPropagation();
+    const { data: { session } } = await this.supabase.client.auth.getSession();
+    if (!session?.user) return;
+
+    const key = this.forYouService.itemKey(entry.item);
+    if (this.addingForYouKeys().has(key)) return;
+
+    const nextSet = new Set(this.addingForYouKeys());
+    nextSet.add(key);
+    this.addingForYouKeys.set(nextSet);
+
+    try {
+      const res = await this.mediaService.trackItem(session.user.id, entry.item, 'pending');
+      if (res?.error) throw res.error;
+      this.forYouService.removeItem(entry.item);
+      this.toast.success(`"${entry.item.title}" añadida a Pendientes`);
+      await this.refreshLibrary();
+    } catch (e) {
+      console.error('Error quick-adding For You item:', e);
+      this.toast.error('No se pudo añadir a tu biblioteca');
+    } finally {
+      const doneSet = new Set(this.addingForYouKeys());
+      doneSet.delete(key);
+      this.addingForYouKeys.set(doneSet);
     }
   }
 

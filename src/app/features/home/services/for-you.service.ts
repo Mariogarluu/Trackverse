@@ -3,6 +3,8 @@ import { SupabaseService } from '../../../core/supabase.service';
 import { SocialService } from '../../../core/social.service';
 import { MediaType, UniversalMediaItem } from '../../../models/media';
 
+const DISMISSED_FOR_YOU_KEY = 'trackverse_dismissed_for_you_v1';
+
 export interface ForYouItem {
   item: UniversalMediaItem;
   score: number;
@@ -34,6 +36,7 @@ export class ForYouService {
     try {
       const ownedExternalIds = new Set<string>();
       const ownedTitles = new Set<string>();
+      const dismissedKeys = this.readDismissedKeys();
 
       for (const libItem of library) {
         if (libItem.external_id) {
@@ -75,6 +78,7 @@ export class ForYouService {
 
           const sourceFav = favByExt.get(row.source_external_id as string);
           const key = `${targetType}:${targetExt}`;
+          if (dismissedKeys.has(key)) continue;
           const existing = candidates.get(key);
           const baseBoost =
             row.relation_type === 'sequel' || row.relation_type === 'spinoff' ? 2.5 :
@@ -136,6 +140,7 @@ export class ForYouService {
           const mapped = this.mapFriendRow(raw);
           if (!mapped) continue;
           const key = `${mapped.type}:${mapped.external_id}`;
+          if (dismissedKeys.has(key)) continue;
           if (ownedExternalIds.has(key) || ownedExternalIds.has(mapped.external_id!)) continue;
           if (ownedTitles.has(this.normTitle(mapped.title))) continue;
 
@@ -240,6 +245,68 @@ export class ForYouService {
       };
     }
     return null;
+  }
+
+  itemKey(item: UniversalMediaItem): string {
+    return `${item.type}:${item.external_id || item.id}`;
+  }
+
+  dismissItem(entry: ForYouItem) {
+    const key = this.itemKey(entry.item);
+    const set = this.readDismissedKeys();
+    set.add(key);
+    this.writeDismissedKeys(set);
+    this._items.update(list => list.filter(i => this.itemKey(i.item) !== key));
+  }
+
+  undoDismiss(entry: ForYouItem, previousIndex = 0) {
+    const key = this.itemKey(entry.item);
+    const set = this.readDismissedKeys();
+    set.delete(key);
+    this.writeDismissedKeys(set);
+    this._items.update(list => {
+      if (list.some(i => this.itemKey(i.item) === key)) return list;
+      const copy = [...list];
+      const insertAt = Math.max(0, Math.min(previousIndex, copy.length));
+      copy.splice(insertAt, 0, entry);
+      return copy;
+    });
+  }
+
+  removeItem(item: UniversalMediaItem) {
+    const key = this.itemKey(item);
+    this._items.update(list => list.filter(i => this.itemKey(i.item) !== key));
+  }
+
+  getDismissedCount(): number {
+    return this.readDismissedKeys().size;
+  }
+
+  clearDismissed() {
+    try {
+      localStorage.removeItem(DISMISSED_FOR_YOU_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private readDismissedKeys(): Set<string> {
+    try {
+      const raw = localStorage.getItem(DISMISSED_FOR_YOU_KEY);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? new Set(parsed.filter(v => typeof v === 'string')) : new Set();
+    } catch {
+      return new Set();
+    }
+  }
+
+  private writeDismissedKeys(keys: Set<string>) {
+    try {
+      localStorage.setItem(DISMISSED_FOR_YOU_KEY, JSON.stringify(Array.from(keys)));
+    } catch {
+      // ignore storage errors
+    }
   }
 
   private relationLabel(rel: string | null | undefined): string {

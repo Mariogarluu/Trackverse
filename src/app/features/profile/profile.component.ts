@@ -6,6 +6,7 @@ import { MediaService } from '../../core/media.service';
 import { ListsService } from '../../core/lists.service';
 import { ExportImportService } from '../../core/export-import.service';
 import { ToastService } from '../../core/toast.service';
+import { ForYouService } from '../home/services/for-you.service';
 import { MediaType, UniversalMediaItem } from '../../models/media';
 import { MediaCardComponent } from '../../shared/components/media-card/media-card.component';
 import { MediaDetailModalComponent } from '../../shared/components/media-detail-modal/media-detail-modal.component';
@@ -509,6 +510,24 @@ interface RatingBucket {
             Ocultar resumen
           </button>
         </div>
+
+        <!-- Reset dismissed "Para ti" recommendations -->
+        <div class="rounded-2xl bg-surface/75 backdrop-blur-md border border-hairline px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p class="text-sm font-medium text-ink">Recomendaciones descartadas</p>
+            <p class="text-xs text-muted mt-0.5">
+              Tienes {{ dismissedForYouCount() }} obra{{ dismissedForYouCount() === 1 ? '' : 's' }} oculta{{ dismissedForYouCount() === 1 ? '' : 's' }} en la sección Para ti.
+            </p>
+          </div>
+          <button
+            type="button"
+            (click)="onResetDismissedRecommendations()"
+            [disabled]="dismissedForYouCount() === 0"
+            class="px-3.5 py-2 rounded-xl bg-elevated hover:bg-white/10 disabled:opacity-45 disabled:pointer-events-none border border-hairline text-xs font-medium text-ink transition-colors shrink-0"
+          >
+            Restablecer
+          </button>
+        </div>
       </section>
 
       <!-- Recent Activity Grid -->
@@ -545,7 +564,16 @@ export class ProfileComponent implements OnInit {
   mediaService = inject(MediaService);
   listsService = inject(ListsService);
   exportImportService = inject(ExportImportService);
+  forYouService = inject(ForYouService);
   toast = inject(ToastService);
+
+  dismissedForYouCount = signal<number>(this.forYouService.getDismissedCount());
+
+  onResetDismissedRecommendations() {
+    this.forYouService.clearDismissed();
+    this.dismissedForYouCount.set(0);
+    this.toast.success('Recomendaciones descartadas restablecidas');
+  }
 
   private readonly categoryDefinitions: { type: MediaType; label: string; color: string }[] = [
     { type: 'game', label: 'Juegos', color: '#818CF8' },
