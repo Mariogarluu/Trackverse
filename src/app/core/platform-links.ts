@@ -36,8 +36,8 @@ const PROVIDER_URL_BUILDERS: Record<number, (encodedTitle: string, episodeCode?:
     457: (q) => `https://www.rtve.es/play/buscador/?q=${q}`,
     // Atresplayer
     62: (q) => `https://www.atresplayer.com/buscar/?q=${q}`,
-    // Pluto TV
-    300: (q) => `https://pluto.tv/es/search/details?q=${q}`,
+    // Pluto TV (su buscador oficial vive en /es/search, sin /details/)
+    300: () => `https://pluto.tv/es/search`,
     // Rakuten TV
     35: (q) => `https://www.rakuten.tv/es/search?q=${q}`,
     // Google Play Movies
