@@ -174,6 +174,9 @@ function canonicalKey(raw: string): string {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "");
 
+  // Strip common Japanese theatrical prefixes like 映画 / 劇場版
+  s = s.replace(/^(?:映画|劇場版)\s*[『「【(]?\s*/u, "");
+
   for (let pass = 0; pass < 2; pass++) {
     for (const pattern of SUFFIX_PATTERNS) {
       s = s.replace(pattern, " ");
@@ -184,6 +187,27 @@ function canonicalKey(raw: string): string {
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/**
+ * Romaji-friendly normalization for matching manga/book editions
+ * (e.g. "Takopii no Genzai" <-> "Takopī no Genzai" <-> "Takopi no Genzai").
+ */
+function romajiKey(raw: string): string {
+  return canonicalKey(raw)
+    .replace(/([aeiou])\1+/g, "$1")
+    .replace(/\bou\b/g, "o")
+    .replace(/ou/g, "o")
+    .replace(/uu/g, "u");
+}
+
+function normCreator(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\p{L}\p{N}]/gu, "");
 }
 
 function yearsSimilar(a: number | null, b: number | null): boolean {
@@ -792,17 +816,86 @@ function deduplicateAndSort(
         (c.item.type === "show" || c.item.type === "movie")
       ) {
         const tmdbKeys = new Set(getAllKeys(c));
+        const tmdbRomaji = new Set(
+          [c.item.title, ...c.altTitles].map((t) => romajiKey(t)).filter(Boolean),
+        );
         const match = anilistAnimes.find((a) => {
           if (c.item.type === "movie" && !a.isAnimeFormat) return false;
           if (!yearsSimilar(c.item.metadata.year, a.item.metadata.year)) {
             return false;
           }
           const aniKeys = getAllKeys(a);
-          return aniKeys.some((ak) => tmdbKeys.has(ak));
+          if (aniKeys.some((ak) => tmdbKeys.has(ak))) return true;
+          const aniRomaji = [a.item.title, ...a.altTitles]
+            .map((t) => romajiKey(t))
+            .filter(Boolean);
+          if (aniRomaji.some((ar) => tmdbRomaji.has(ar))) return true;
+          // Safe prefix/contains check for native Japanese movie titles (e.g. "タコピーの原罪 ありがとう...")
+          for (const tk of tmdbKeys) {
+            if (tk.length < 4) continue;
+            for (const ak of aniKeys) {
+              if (ak.length < 4) continue;
+              const minLen = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(tk)
+                ? 4
+                : 10;
+              if (tk.length >= minLen && ak.length >= minLen) {
+                if (tk.includes(ak) || ak.includes(tk)) return true;
+              }
+            }
+          }
+          return false;
         });
 
         if (match) {
           // Keep AniList, enriching any missing metadata from TMDB
+          mergeMissingFields(match.item, c.item);
+          continue;
+        }
+      }
+      kept.push(c);
+    }
+    deduped = kept;
+  }
+
+  // Pass 2.5: Cross-provider Books (Google Books / Open Library) <-> AniList Manga deduplication
+  // Prevents manga editions like "Takopī no Genzai" (Taizan5) from showing up again as a Book
+  const anilistMangas = deduped.filter(
+    (c) => c.item.provider === "anilist" && c.item.type === "manga",
+  );
+  if (anilistMangas.length > 0) {
+    const kept: InternalCandidate[] = [];
+    for (const c of deduped) {
+      if (
+        c.item.type === "book" &&
+        (c.item.provider === "google_books" || c.item.provider === "open_library")
+      ) {
+        const bookRomajiKeys = [c.item.title, ...c.altTitles]
+          .map((t) => romajiKey(t))
+          .filter(Boolean);
+        const bookKeySet = new Set(bookRomajiKeys);
+        const bookCreator = normCreator(c.item.metadata.creator);
+        const bookFirstWord = bookRomajiKeys[0]?.split(" ")[0] || "";
+
+        const match = anilistMangas.find((m) => {
+          const mangaRomajiKeys = [m.item.title, ...m.altTitles]
+            .map((t) => romajiKey(t))
+            .filter(Boolean);
+          if (mangaRomajiKeys.some((mk) => bookKeySet.has(mk))) return true;
+
+          // Match when same creator (e.g. Taizan5 / Taizan 5) and matching title prefix
+          const mangaCreator = normCreator(m.item.metadata.creator);
+          if (bookCreator && mangaCreator && bookCreator === mangaCreator) {
+            if (
+              bookFirstWord.length >= 4 &&
+              mangaRomajiKeys.some((mk) => mk.split(" ")[0] === bookFirstWord)
+            ) {
+              return true;
+            }
+          }
+          return false;
+        });
+
+        if (match) {
           mergeMissingFields(match.item, c.item);
           continue;
         }
