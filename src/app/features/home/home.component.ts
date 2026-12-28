@@ -2,11 +2,12 @@ import { Component, HostListener, OnInit, computed, inject, signal } from '@angu
 import { CommonModule } from '@angular/common';
 import { Router, RouterModule } from '@angular/router';
 import { RecommendationService } from './services/recommendation.service';
+import { ForYouService } from './services/for-you.service';
 import { SupabaseService } from '../../core/supabase.service';
 import { MediaService } from '../../core/media.service';
 import { CalendarEntry, CalendarService } from '../../core/calendar.service';
 import { ToastService } from '../../core/toast.service';
-import { MediaStatus, MediaType, UniversalMediaItem, UserNotification } from '../../models/media';
+import { MediaStatus, MediaType, ShuffleFilter, UniversalMediaItem, UserNotification } from '../../models/media';
 import { MediaCardComponent } from '../../shared/components/media-card/media-card.component';
 import { MediaDetailModalComponent } from '../../shared/components/media-detail-modal/media-detail-modal.component';
 
@@ -444,6 +445,21 @@ interface UniverseCategory {
                 </div>
               </section>
 
+              <!-- Shuffle quick filter chips -->
+              <div class="flex flex-wrap items-center gap-2 -mt-2" role="group" aria-label="Filtros de sugerencia aleatoria">
+                <button
+                  *ngFor="let chip of shuffleFilterOptions"
+                  type="button"
+                  (click)="onSelectShuffleFilter(chip.id)"
+                  class="px-3 py-1.5 rounded-full text-xs font-medium border transition-colors"
+                  [ngClass]="recService.activeFilter() === chip.id
+                    ? 'bg-gold/15 border-gold/40 text-gold'
+                    : 'bg-white/[0.03] hover:bg-white/[0.08] border-white/[0.08] text-muted hover:text-ink'"
+                >
+                  {{ chip.label }}
+                </button>
+              </div>
+
               <!-- Compact Random Recommendation Spotlight -->
               <section
                 *ngIf="recService.recommendation() as rec"
@@ -462,18 +478,51 @@ interface UniverseCategory {
                 </div>
 
                 <div class="flex-1 min-w-0">
-                  <div class="flex items-center gap-2 mb-1">
+                  <div class="flex flex-wrap items-center gap-2 mb-1">
                     <span class="text-[11px] font-semibold uppercase tracking-[0.14em] text-gold">Sugerencia para hoy</span>
                     <span class="w-1 h-1 rounded-full bg-white/30"></span>
                     <span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-ink/[0.85]">
                       <span class="w-1.5 h-1.5 rounded-full" [style.backgroundColor]="getTypeColor(rec.type)"></span>
                       {{ getTypeLabel(rec.type) }}
                     </span>
+                    <span
+                      *ngIf="recService.episodeSuggestion() as ep"
+                      class="px-2 py-0.5 rounded-md text-[10px] font-semibold border"
+                      [ngClass]="ep.is_random
+                        ? 'bg-accent/15 border-accent/35 text-[#A5B4FC]'
+                        : 'bg-emerald-500/12 border-emerald-500/30 text-emerald-300'"
+                    >
+                      {{ ep.is_random ? 'Episodio aleatorio' : 'Siguiente' }}: T{{ ep.season_number }} · E{{ ep.episode_number }}
+                    </span>
                   </div>
                   <h3 class="font-display text-lg sm:text-xl font-semibold text-ink truncate">{{ rec.title }}</h3>
                   <p class="text-xs text-muted mt-0.5 truncate">
-                    {{ rec.metadata.creator || rec.metadata.extra_info || 'Lista para retomar hoy' }}
+                    <ng-container *ngIf="recService.episodeSuggestion()?.title as epTitle; else recFallbackMeta">
+                      {{ epTitle }}
+                    </ng-container>
+                    <ng-template #recFallbackMeta>
+                      {{ rec.metadata.creator || rec.metadata.extra_info || 'Lista para retomar hoy' }}
+                    </ng-template>
                   </p>
+                  <div *ngIf="recService.platformLinks().length > 0" class="flex items-center gap-1.5 mt-2">
+                    <span class="text-[10px] text-muted mr-0.5">Ver en:</span>
+                    <a
+                      *ngFor="let pl of recService.platformLinks()"
+                      [href]="pl.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      [title]="pl.label"
+                      [attr.aria-label]="pl.label"
+                      class="block rounded-md transition-transform hover:scale-110"
+                    >
+                      <img
+                        [src]="pl.logo_url"
+                        [alt]="pl.provider_name"
+                        loading="lazy"
+                        class="w-6 h-6 rounded-md border border-white/10 object-cover bg-[#12151C]"
+                      >
+                    </a>
+                  </div>
                 </div>
 
                 <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
@@ -760,6 +809,78 @@ interface UniverseCategory {
               </div>
             </section>
 
+            <!-- Para ti (híbrido: relaciones de tus favoritos + notas altas de amigos) -->
+            <section *ngIf="forYouService.items().length > 0">
+              <div class="flex items-center justify-between gap-4 mb-4">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-7 h-7 rounded-lg bg-gold/15 border border-gold/25 text-gold flex items-center justify-center shrink-0">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2" />
+                    </svg>
+                  </span>
+                  <h3 class="font-display text-lg sm:text-xl font-semibold tracking-tight text-ink">
+                    Para ti
+                  </h3>
+                  <span class="px-2 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-[11px] font-medium text-muted">
+                    {{ forYouService.items().length }}
+                  </span>
+                </div>
+
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button
+                    *ngIf="!isSectionExpanded('forYou')"
+                    type="button"
+                    (click)="scrollRow(forYouRow, -1)"
+                    aria-label="Desplazar Para ti a la izquierda"
+                    class="hidden sm:inline-flex w-8 h-8 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] items-center justify-center text-muted hover:text-ink transition-colors"
+                  >
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="m15 18-6-6 6-6" />
+                    </svg>
+                  </button>
+                  <button
+                    *ngIf="!isSectionExpanded('forYou')"
+                    type="button"
+                    (click)="scrollRow(forYouRow, 1)"
+                    aria-label="Desplazar Para ti a la derecha"
+                    class="hidden sm:inline-flex w-8 h-8 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] items-center justify-center text-muted hover:text-ink transition-colors"
+                  >
+                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="m9 18 6-6-6-6" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    (click)="toggleSectionExpanded('forYou')"
+                    class="px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-muted hover:text-ink transition-colors"
+                  >
+                    {{ isSectionExpanded('forYou') ? 'Contraer' : 'Expandir' }}
+                  </button>
+                </div>
+              </div>
+
+              <div
+                #forYouRow
+                [ngClass]="isSectionExpanded('forYou')
+                  ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4'
+                  : 'flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scroll-smooth no-scrollbar'"
+              >
+                <div
+                  *ngFor="let entry of forYouService.items()"
+                  class="space-y-1.5"
+                  [ngClass]="isSectionExpanded('forYou') ? '' : 'w-[150px] sm:w-[172px] shrink-0 snap-start'"
+                >
+                  <app-media-card
+                    [item]="entry.item"
+                    (cardClick)="onItemClick(entry.item)"
+                  ></app-media-card>
+                  <p class="text-[10px] text-muted truncate px-0.5" [title]="entry.reason">
+                    {{ entry.reason }}
+                  </p>
+                </div>
+              </div>
+            </section>
+
             <!-- Descubre algo nuevo (real catalog posters for small libraries or on demand; stylish shuffle card for large libraries) -->
             <section *ngIf="showDiscoverySection()">
               <div class="flex items-baseline justify-between gap-4 mb-4">
@@ -1035,6 +1156,7 @@ interface UniverseCategory {
 })
 export class HomeComponent implements OnInit {
   recService = inject(RecommendationService);
+  forYouService = inject(ForYouService);
   mediaService = inject(MediaService);
   calendarService = inject(CalendarService);
   supabase = inject(SupabaseService);
@@ -1201,6 +1323,11 @@ export class HomeComponent implements OnInit {
     // Fetch up to 2 lightweight discovery queries when user has fewer than 4 library items
     if (loadedLibrary.length < 4 && !this.discoveryFetched) {
       void this.loadDiscoveryItems(loadedLibrary);
+    }
+
+    // Load personalized "Para ti" recommendations (favorites relations + friends >= 4.0)
+    if (this.currentUserId && loadedLibrary.length > 0) {
+      void this.forYouService.loadForYou(this.currentUserId, loadedLibrary);
     }
   }
 
@@ -1383,6 +1510,22 @@ export class HomeComponent implements OnInit {
       this.toast.error('No se pudieron buscar novedades. Inténtalo de nuevo.');
     } finally {
       this.syncingUpdates.set(false);
+    }
+  }
+
+  readonly shuffleFilterOptions: { id: ShuffleFilter; label: string }[] = [
+    { id: 'all', label: 'Todo' },
+    { id: 'short', label: 'Algo corto (< 2h)' },
+    { id: 'pending_movies', label: 'Pelis pendientes' },
+    { id: 'random_episode', label: 'Episodio al azar' },
+    { id: 'in_progress', label: 'En curso' }
+  ];
+
+  async onSelectShuffleFilter(filter: ShuffleFilter) {
+    this.recService.setFilter(filter);
+    const { data: { session } } = await this.supabase.client.auth.getSession();
+    if (session?.user) {
+      this.recService.rollDice(session.user.id, filter);
     }
   }
 
@@ -1650,13 +1793,13 @@ export class HomeComponent implements OnInit {
     return Math.min(Math.round((current / total) * 100), 100);
   }
 
-  expandedSections = signal<Set<'watching' | 'pending' | 'completed'>>(new Set());
+  expandedSections = signal<Set<'watching' | 'pending' | 'completed' | 'forYou'>>(new Set());
 
-  isSectionExpanded(section: 'watching' | 'pending' | 'completed'): boolean {
+  isSectionExpanded(section: 'watching' | 'pending' | 'completed' | 'forYou'): boolean {
     return this.expandedSections().has(section);
   }
 
-  toggleSectionExpanded(section: 'watching' | 'pending' | 'completed'): void {
+  toggleSectionExpanded(section: 'watching' | 'pending' | 'completed' | 'forYou'): void {
     const next = new Set(this.expandedSections());
     if (next.has(section)) {
       next.delete(section);

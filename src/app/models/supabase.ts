@@ -8,6 +8,7 @@ export type Json =
 
 export type TrackverseMediaType = 'game' | 'show' | 'movie' | 'anime' | 'book' | 'manga'
 export type TrackverseMediaStatus = 'pending' | 'watching' | 'completed' | 'dropped'
+export type TrackversePlaybackMode = 'sequential' | 'random'
 export type TrackverseDlcStatus = 'pending' | 'playing' | 'completed' | 'dropped'
 export type TrackverseDlcType = 'dlc' | 'expansion' | 'season_pass'
 export type TrackverseShowProvider = 'tmdb' | 'anilist'
@@ -636,6 +637,7 @@ type TrackverseSchema = {
                 progress: number
                 rating: number | null
                 notes: string | null
+                playback_mode: TrackversePlaybackMode
                 updated_at: string
             }
             Insert: {
@@ -649,6 +651,7 @@ type TrackverseSchema = {
                 progress?: number
                 rating?: number | null
                 notes?: string | null
+                playback_mode?: TrackversePlaybackMode
                 updated_at?: string
             }
             Update: {
@@ -662,6 +665,7 @@ type TrackverseSchema = {
                 progress?: number
                 rating?: number | null
                 notes?: string | null
+                playback_mode?: TrackversePlaybackMode
                 updated_at?: string
             }
             Relationships: [

@@ -1047,25 +1047,53 @@ function deduplicateAndSort(
   }
 
   const qKey = canonicalKey(query);
+  const EXTRA_PENALTY_RE =
+    /\b(making of|behind the scenes|featurette|como se hizo|cómo se hizo|inside look|special look|sneak peek|soundtrack|banda sonora|artbook|collector'?s edition|demo|trailer|teaser|preview)\b/i;
 
-  // Relevance sort: exact > startsWith > contains > other
-  finalCandidates.sort((a, b) => {
-    const relDiff = relevanceScore(b, qKey) - relevanceScore(a, qKey);
-    if (relDiff !== 0) return relDiff;
+  function computeUnifiedSearchScore(c: InternalCandidate): number {
+    let score = relevanceScore(c, qKey) * 35;
 
-    const aHasCover = a.item.cover_url ? 1 : 0;
-    const bHasCover = b.item.cover_url ? 1 : 0;
-    if (bHasCover !== aHasCover) return bHasCover - aHasCover;
+    const title = c.item.title || "";
+    const origTitle = c.item.metadata.original_title || "";
+    const combinedTitle = `${title} ${origTitle}`;
 
-    const richDiff = richnessScore(b.item) - richnessScore(a.item);
-    if (richDiff !== 0) return richDiff;
+    // Exact match boost on original_title too
+    if (canonicalKey(origTitle) === qKey) {
+      score += 40;
+    }
 
-    const ratingDiff = (b.item.metadata.rating ?? 0) -
-      (a.item.metadata.rating ?? 0);
-    if (ratingDiff !== 0) return ratingDiff;
+    // Completitud de metadatos
+    if (c.item.cover_url) score += 20;
+    if (c.item.metadata.year) score += 6;
+    if (c.item.description && c.item.description.length > 40) score += 6;
+    score += richnessScore(c.item) * 4;
 
-    return 0;
-  });
+    // Popularidad y votos (evita que cortos o extras superen a la obra principal)
+    const voteCount = Number(c.item.metadata.vote_count) || 0;
+    const popularity = Number(c.item.metadata.popularity) || 0;
+    if (voteCount >= 5000) score += 32;
+    else if (voteCount >= 1000) score += 24;
+    else if (voteCount >= 200) score += 16;
+    else if (voteCount >= 50) score += 8;
+
+    if (popularity >= 50) score += 12;
+    else if (popularity >= 20) score += 8;
+    else if (popularity >= 5) score += 4;
+
+    const rating = Number(c.item.metadata.rating) || 0;
+    if (rating >= 8) score += 6;
+    else if (rating >= 7) score += 3;
+
+    // Penalización fuerte a making-of, featurettes, bandas sonoras y demos
+    if (EXTRA_PENALTY_RE.test(combinedTitle) && !EXTRA_PENALTY_RE.test(query)) {
+      score -= 80;
+    }
+
+    return score;
+  }
+
+  // Unified score sort (relevance + completeness + popularity/votes - extras)
+  finalCandidates.sort((a, b) => computeUnifiedSearchScore(b) - computeUnifiedSearchScore(a));
 
   return finalCandidates.map((c) => c.item);
 }

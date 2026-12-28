@@ -6,12 +6,14 @@ import {
    CustomList,
    DlcStatus,
    DlcType,
+   EpisodeSuggestion,
    ListVisibility,
    MediaChapter,
    MediaDlc,
    MediaRelation,
    MediaStatus,
    MediaType,
+   PlaybackMode,
    RelationType,
    UniversalMediaItem,
    WatchProviderItem,
@@ -22,6 +24,8 @@ import { ListsService } from '../../../core/lists.service';
 import { FriendItemOpinion, SocialService } from '../../../core/social.service';
 import { ToastService } from '../../../core/toast.service';
 import { SupabaseService } from '../../../core/supabase.service';
+import { detectEpisodicSeries } from '../../../core/episodic-detector';
+import { buildProviderUrl, getActionablePlatformLinks, PlatformLinkItem } from '../../../core/platform-links';
 import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
 
 interface MangaVolumeGroup {
@@ -51,6 +55,41 @@ interface MangaVolumeGroup {
         aria-modal="true"
         [attr.aria-label]="item.title"
         class="relative w-full max-w-4xl bg-[#12151C] text-slate-100 border border-white/10 rounded-2xl shadow-2xl overflow-hidden animate-scale-up flex flex-col max-h-[92vh]">
+
+        <!-- Playback Mode Prompt Overlay (for episodic series added to library) -->
+        <div *ngIf="showPlaybackModePrompt" class="absolute inset-0 z-50 bg-[#12151C]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 animate-fade-in text-center">
+          <div class="w-12 h-12 rounded-2xl bg-primary/15 border border-primary/30 flex items-center justify-center mb-4 text-primary">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m18 14 4 4-4 4" />
+              <path d="m18 2 4 4-4 4" />
+              <path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22" />
+              <path d="M2 6h1.972a4 4 0 0 1 3.6 2.2" />
+              <path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45" />
+            </svg>
+          </div>
+          <h3 class="text-lg font-bold text-white mb-1.5">¿Cómo quieres ver {{ item.title }}?</h3>
+          <p class="text-sm text-slate-400 max-w-md mb-6">
+            Parece una serie episódica / autoconclusiva. Puedes cambiar esto cuando quieras desde la ficha.
+          </p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-md">
+            <button
+              type="button"
+              (click)="choosePromptPlaybackMode('sequential')"
+              [disabled]="savingPlaybackMode"
+              class="p-4 rounded-xl bg-[#181C26] hover:bg-white/[0.08] border border-white/10 text-left transition-colors">
+              <p class="text-sm font-semibold text-white">En orden (correlativa)</p>
+              <p class="text-xs text-slate-400 mt-1">Te sugeriré siempre el siguiente episodio.</p>
+            </button>
+            <button
+              type="button"
+              (click)="choosePromptPlaybackMode('random')"
+              [disabled]="savingPlaybackMode"
+              class="p-4 rounded-xl bg-primary/15 hover:bg-primary/25 border border-primary/40 text-left transition-colors">
+              <p class="text-sm font-semibold text-white">Episodio aleatorio</p>
+              <p class="text-xs text-slate-300 mt-1">Te sugeriré capítulos sueltos al azar (ej. T20 · E5).</p>
+            </button>
+          </div>
+        </div>
 
         <!-- Delete Confirmation Overlay -->
         <div *ngIf="showDeleteConfirm" class="absolute inset-0 z-50 bg-[#12151C]/95 backdrop-blur-md flex flex-col items-center justify-center p-6 animate-fade-in text-center">
@@ -260,13 +299,20 @@ interface MangaVolumeGroup {
                     Suscripción
                   </span>
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <img
+                    <a
                       *ngFor="let provider of watchProvidersEs!.flatrate; trackBy: trackByProviderId"
-                      [src]="provider.logo_url"
-                      [alt]="provider.provider_name"
-                      [title]="provider.provider_name"
-                      loading="lazy"
-                      class="w-7 h-7 rounded-md border border-white/10 object-cover bg-[#12151C]">
+                      [href]="getProviderHref(provider)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      [title]="'Abrir ' + item.title + ' en ' + provider.provider_name"
+                      [attr.aria-label]="'Abrir ' + item.title + ' en ' + provider.provider_name"
+                      class="block rounded-md transition-transform hover:scale-110 focus:outline-none focus:ring-2 focus:ring-primary">
+                      <img
+                        [src]="provider.logo_url"
+                        [alt]="provider.provider_name"
+                        loading="lazy"
+                        class="w-7 h-7 rounded-md border border-white/10 object-cover bg-[#12151C]">
+                    </a>
                   </div>
                 </div>
 
@@ -275,13 +321,20 @@ interface MangaVolumeGroup {
                     Gratis
                   </span>
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <img
+                    <a
                       *ngFor="let provider of watchProvidersEs!.free; trackBy: trackByProviderId"
-                      [src]="provider.logo_url"
-                      [alt]="provider.provider_name"
-                      [title]="provider.provider_name"
-                      loading="lazy"
-                      class="w-7 h-7 rounded-md border border-white/10 object-cover bg-[#12151C]">
+                      [href]="getProviderHref(provider)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      [title]="'Abrir ' + item.title + ' en ' + provider.provider_name"
+                      [attr.aria-label]="'Abrir ' + item.title + ' en ' + provider.provider_name"
+                      class="block rounded-md transition-transform hover:scale-110 focus:outline-none focus:ring-2 focus:ring-primary">
+                      <img
+                        [src]="provider.logo_url"
+                        [alt]="provider.provider_name"
+                        loading="lazy"
+                        class="w-7 h-7 rounded-md border border-white/10 object-cover bg-[#12151C]">
+                    </a>
                   </div>
                 </div>
 
@@ -290,13 +343,20 @@ interface MangaVolumeGroup {
                     Alquiler / Compra
                   </span>
                   <div class="flex flex-wrap items-center gap-1.5">
-                    <img
+                    <a
                       *ngFor="let provider of rentBuyProviders; trackBy: trackByProviderId"
-                      [src]="provider.logo_url"
-                      [alt]="provider.provider_name"
-                      [title]="provider.provider_name"
-                      loading="lazy"
-                      class="w-7 h-7 rounded-md border border-white/10 object-cover bg-[#12151C]">
+                      [href]="getProviderHref(provider)"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      [title]="'Abrir ' + item.title + ' en ' + provider.provider_name"
+                      [attr.aria-label]="'Abrir ' + item.title + ' en ' + provider.provider_name"
+                      class="block rounded-md transition-transform hover:scale-110 focus:outline-none focus:ring-2 focus:ring-primary">
+                      <img
+                        [src]="provider.logo_url"
+                        [alt]="provider.provider_name"
+                        loading="lazy"
+                        class="w-7 h-7 rounded-md border border-white/10 object-cover bg-[#12151C]">
+                    </a>
                   </div>
                 </div>
               </div>
@@ -390,6 +450,111 @@ interface MangaVolumeGroup {
               <span class="text-xs text-slate-400">Añade esta obra a tu biblioteca para registrar progreso y puntuación.</span>
             </div>
           </div>
+
+          <!-- Series Playback Mode & Random Episode Picker -->
+          <section
+            *ngIf="(item.type === 'show' || item.type === 'anime') && (item.tracking || canPickRandomEpisode)"
+            class="mb-7 p-4 rounded-xl bg-[#181C26] border border-white/5 space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div class="min-w-0">
+                <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300">Modo de visionado</h3>
+                <p class="text-[11px] text-slate-500 mt-0.5">
+                  {{ (item.tracking?.playback_mode || 'sequential') === 'random'
+                    ? 'Episódica: las sugerencias eligen capítulos sueltos al azar.'
+                    : 'Correlativa: las sugerencias te indican el siguiente episodio.' }}
+                </p>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <div
+                  *ngIf="item.tracking"
+                  class="inline-flex rounded-lg bg-[#12151C] border border-white/10 p-0.5"
+                  role="group"
+                  aria-label="Modo de visionado">
+                  <button
+                    type="button"
+                    (click)="setPlaybackMode('sequential')"
+                    [disabled]="savingPlaybackMode"
+                    class="px-2.5 py-1.5 rounded-md text-[11px] font-medium transition-colors"
+                    [ngClass]="(item.tracking.playback_mode || 'sequential') === 'sequential'
+                      ? 'bg-primary text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white'">
+                    En orden
+                  </button>
+                  <button
+                    type="button"
+                    (click)="setPlaybackMode('random')"
+                    [disabled]="savingPlaybackMode"
+                    class="px-2.5 py-1.5 rounded-md text-[11px] font-medium transition-colors"
+                    [ngClass]="item.tracking.playback_mode === 'random'
+                      ? 'bg-primary text-white shadow-sm'
+                      : 'text-slate-400 hover:text-white'">
+                    Aleatoria
+                  </button>
+                </div>
+
+                <button
+                  *ngIf="canPickRandomEpisode"
+                  type="button"
+                  (click)="pickRandomEpisode()"
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-semibold text-white transition-colors">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m18 14 4 4-4 4" />
+                    <path d="m18 2 4 4-4 4" />
+                    <path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22" />
+                    <path d="M2 6h1.972a4 4 0 0 1 3.6 2.2" />
+                    <path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45" />
+                  </svg>
+                  <span>Episodio aleatorio</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Random Episode Spotlight Card -->
+            <div
+              *ngIf="randomEpisode"
+              class="rounded-xl bg-[#12151C] border border-primary/30 p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 animate-fade-in">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2 mb-1">
+                  <span class="px-2 py-0.5 rounded-md bg-primary/15 border border-primary/30 text-[11px] font-semibold text-primary">
+                    T{{ randomEpisode.season_number }} · E{{ randomEpisode.episode_number }}
+                  </span>
+                  <span *ngIf="randomEpisode.runtime" class="text-[11px] text-slate-400">
+                    {{ randomEpisode.runtime }} min
+                  </span>
+                </div>
+                <p class="text-sm font-semibold text-white truncate">
+                  {{ randomEpisode.title || ('Episodio ' + randomEpisode.episode_number) }}
+                </p>
+                <p *ngIf="randomEpisode.overview" class="text-xs text-slate-400 line-clamp-2 mt-0.5">
+                  {{ randomEpisode.overview }}
+                </p>
+              </div>
+
+              <div class="flex items-center gap-2 shrink-0">
+                <a
+                  *ngFor="let pl of randomEpisodePlatformLinks; trackBy: trackByPlatformLinkId"
+                  [href]="pl.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  [title]="pl.label"
+                  [attr.aria-label]="pl.label"
+                  class="block rounded-md transition-transform hover:scale-110">
+                  <img
+                    [src]="pl.logo_url"
+                    [alt]="pl.provider_name"
+                    loading="lazy"
+                    class="w-7 h-7 rounded-md border border-white/10 object-cover bg-[#181C26]">
+                </a>
+                <button
+                  type="button"
+                  (click)="pickRandomEpisode()"
+                  class="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-[11px] font-medium text-slate-200 transition-colors">
+                  Otro
+                </button>
+              </div>
+            </div>
+          </section>
 
           <!-- Personal Rating & Editorial Note -->
           <section *ngIf="item.tracking" class="mb-7 p-4 sm:p-5 rounded-xl bg-[#181C26] border border-white/5">
@@ -1091,6 +1256,9 @@ export class MediaDetailModalComponent {
    savingNote = false;
    noteDraft = '';
    showDeleteConfirm = false;
+   showPlaybackModePrompt = false;
+   savingPlaybackMode = false;
+   randomEpisode: EpisodeSuggestion | null = null;
    backdropFailed = false;
    posterFailed = false;
 
@@ -1139,6 +1307,9 @@ export class MediaDetailModalComponent {
       this.savingNote = false;
       this.noteDraft = '';
       this.showDeleteConfirm = false;
+      this.showPlaybackModePrompt = false;
+      this.savingPlaybackMode = false;
+      this.randomEpisode = null;
       this.backdropFailed = false;
       this.posterFailed = false;
       this.translatedDescription = null;
@@ -1421,6 +1592,119 @@ export class MediaDetailModalComponent {
 
    trackByProviderId(_: number, provider: WatchProviderItem): number {
       return provider.provider_id;
+   }
+
+   trackByPlatformLinkId(_: number, link: PlatformLinkItem): number {
+      return link.provider_id;
+   }
+
+   getProviderHref(provider: WatchProviderItem): string {
+      return buildProviderUrl(provider, this.item?.title || '', this.watchProvidersEs?.link);
+   }
+
+   get randomEpisodePlatformLinks(): PlatformLinkItem[] {
+      if (!this.item || !this.randomEpisode) return [];
+      return getActionablePlatformLinks(this.watchProvidersEs, this.item.title, this.randomEpisode, 4);
+   }
+
+   get canPickRandomEpisode(): boolean {
+      if (!this.item || (this.item.type !== 'show' && this.item.type !== 'anime')) return false;
+      const seasons = Array.isArray(this.details?.seasons) ? this.details.seasons : [];
+      if (seasons.some((s: any) => (s.season_number ?? 0) > 0 && ((s.episode_count ?? 0) > 0 || (s.episodes?.length ?? 0) > 0))) {
+         return true;
+      }
+      return (this.displayTotalProg ?? 0) > 1;
+   }
+
+   async setPlaybackMode(mode: PlaybackMode) {
+      if (!this.item?.tracking?.id || this.savingPlaybackMode) return;
+      if ((this.item.tracking.playback_mode || 'sequential') === mode) return;
+
+      this.savingPlaybackMode = true;
+      try {
+         const { error } = await this.mediaService.updateTracking(this.item.tracking.id, { playback_mode: mode });
+         if (error) throw error;
+         this.item.tracking.playback_mode = mode;
+         this.toast.success(
+            mode === 'random'
+               ? 'Modo episódico activado (episodios aleatorios)'
+               : 'Modo correlativo activado (en orden)'
+         );
+         this.statusUpdated.emit();
+      } catch (e) {
+         console.error('Error updating playback mode:', e);
+         this.toast.error('No se pudo cambiar el modo de visionado.');
+      } finally {
+         this.savingPlaybackMode = false;
+      }
+   }
+
+   async choosePromptPlaybackMode(mode: PlaybackMode) {
+      this.showPlaybackModePrompt = false;
+      if (mode === 'random') {
+         await this.setPlaybackMode('random');
+      }
+   }
+
+   pickRandomEpisode() {
+      if (!this.item) return;
+
+      const rawSeasons = Array.isArray(this.details?.seasons) ? this.details.seasons : [];
+      const validSeasons = rawSeasons.filter(
+         (s: any) => (s.season_number ?? 0) > 0 && ((s.episode_count ?? 0) > 0 || (s.episodes?.length ?? 0) > 0)
+      );
+
+      const candidates: EpisodeSuggestion[] = [];
+      for (const s of validSeasons) {
+         const seasonNum = Number(s.season_number);
+         if (Array.isArray(s.episodes) && s.episodes.length > 0) {
+            for (const ep of s.episodes) {
+               candidates.push({
+                  season_number: seasonNum,
+                  episode_number: Number(ep.episode_number),
+                  title: ep.name || ep.title || null,
+                  overview: ep.overview || null,
+                  runtime: ep.runtime || null,
+                  is_random: true
+               });
+            }
+         } else {
+            const count = Number(s.episode_count) || 0;
+            for (let epNum = 1; epNum <= count; epNum++) {
+               candidates.push({
+                  season_number: seasonNum,
+                  episode_number: epNum,
+                  title: null,
+                  overview: null,
+                  runtime: null,
+                  is_random: true
+               });
+            }
+         }
+      }
+
+      if (candidates.length === 0) {
+         const total = Number(this.displayTotalProg) || 0;
+         if (total <= 0) return;
+         for (let epNum = 1; epNum <= total; epNum++) {
+            candidates.push({
+               season_number: 1,
+               episode_number: epNum,
+               title: null,
+               overview: null,
+               runtime: null,
+               is_random: true
+            });
+         }
+      }
+
+      const prevKey = this.randomEpisode
+         ? `${this.randomEpisode.season_number}-${this.randomEpisode.episode_number}`
+         : null;
+      const pool = candidates.length > 1 && prevKey
+         ? candidates.filter(c => `${c.season_number}-${c.episode_number}` !== prevKey)
+         : candidates;
+      this.randomEpisode = pool[Math.floor(Math.random() * pool.length)];
    }
 
    private parseDateValue(dateStr: string): Date | null {
@@ -1723,12 +2007,24 @@ export class MediaDetailModalComponent {
             status: 'pending',
             progress: 0,
             rating: null,
-            notes: null
+            notes: null,
+            playback_mode: 'sequential'
          };
          this.noteDraft = '';
 
          this.toast.success(`${this.item.title} añadido a tu biblioteca`);
          this.statusUpdated.emit();
+
+         // Detectar si la serie es candidata a verse de forma episódica / aleatoria
+         const detection = detectEpisodicSeries(
+            this.item.type,
+            this.item.title,
+            this.details?.metadata?.original_title ?? this.item.metadata?.original_title ?? null,
+            this.details?.metadata?.genres ?? null
+         );
+         if (detection.classification === 'episodic') {
+            this.showPlaybackModePrompt = true;
+         }
 
          // Sincronizar detalle en catálogo si es show/anime/manga/book/game para activar checklist/DLCs
          if (catalogId && ['show', 'anime', 'manga', 'book', 'game'].includes(this.item.type)) {

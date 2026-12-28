@@ -7,6 +7,7 @@ import {
     MediaRelation,
     MediaStatus,
     MediaType,
+    PlaybackMode,
     UniversalMediaItem,
     UserNotification
 } from '../models/media';
@@ -56,13 +57,14 @@ export class MediaService {
     }
 
     /**
-     * Actualiza el estado, calificación, progreso o notas de un ítem.
+     * Actualiza el estado, calificación, progreso, notas o modo de visionado de un ítem.
      */
     async updateTracking(itemId: string, updates: {
         status?: MediaStatus;
         progress?: number;
         rating?: number | null;
         notes?: string | null;
+        playback_mode?: PlaybackMode;
     }) {
         return await this.supabase.client
             .from('user_media_items')
@@ -703,6 +705,7 @@ export class MediaService {
                 progress: Number(dbItem.progress) || 0,
                 rating: dbItem.rating !== null && dbItem.rating !== undefined ? Number(dbItem.rating) : null,
                 notes: dbItem.notes ?? null,
+                playback_mode: (dbItem.playback_mode === 'random' ? 'random' : 'sequential') as PlaybackMode,
                 updated_at: dbItem.updated_at ?? null,
                 id: dbItem.id
             }

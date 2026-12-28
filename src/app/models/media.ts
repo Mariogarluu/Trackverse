@@ -8,6 +8,8 @@ export type Book = Database['trackverse']['Tables']['catalog_books']['Row'];
 
 export type MediaType = 'game' | 'show' | 'movie' | 'anime' | 'book' | 'manga';
 export type MediaStatus = 'pending' | 'watching' | 'completed' | 'dropped';
+export type PlaybackMode = 'sequential' | 'random';
+export type ShuffleFilter = 'all' | 'short' | 'pending_movies' | 'random_episode' | 'in_progress';
 export type DlcStatus = 'pending' | 'playing' | 'completed' | 'dropped';
 export type DlcType = 'dlc' | 'expansion' | 'season_pass';
 export type RelationType =
@@ -123,6 +125,15 @@ export interface WatchProvidersEs {
     theatrical_release_date: string | null;
 }
 
+export interface EpisodeSuggestion {
+    season_number: number;
+    episode_number: number;
+    title: string | null;
+    overview?: string | null;
+    runtime?: number | null;
+    is_random: boolean;
+}
+
 // Combined interface for UI/Search logic
 export interface UniversalMediaItem {
     id: string;
@@ -151,6 +162,7 @@ export interface UniversalMediaItem {
         progress: number;
         rating: number | null;
         notes?: string | null;
+        playback_mode?: PlaybackMode;
         updated_at?: string | null;
         id: string; // user_media_item id
     } | null;
