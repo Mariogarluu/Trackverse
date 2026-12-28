@@ -863,7 +863,7 @@ interface UniverseCategory {
                 #forYouRow
                 [ngClass]="isSectionExpanded('forYou')
                   ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4'
-                  : 'flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scroll-smooth no-scrollbar'"
+                  : 'flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scroll-smooth scrollbar-hide'"
               >
                 <div
                   *ngFor="let entry of forYouService.items()"

@@ -158,10 +158,22 @@ export class ForYouService {
       }
 
       const sorted = Array.from(candidates.values())
-        .sort((a, b) => b.score - a.score)
-        .slice(0, maxItems);
+        .sort((a, b) => b.score - a.score);
 
-      this._items.set(sorted);
+      // Limitar a máximo 2 recomendaciones por obra origen para mayor variedad
+      const MAX_PER_REASON = 2;
+      const reasonCounts = new Map<string, number>();
+      const diverse: ForYouItem[] = [];
+      for (const entry of sorted) {
+        const key = `${entry.source}:${entry.reason}`;
+        const count = reasonCounts.get(key) ?? 0;
+        if (count >= MAX_PER_REASON) continue;
+        reasonCounts.set(key, count + 1);
+        diverse.push(entry);
+        if (diverse.length >= maxItems) break;
+      }
+
+      this._items.set(diverse);
     } catch (e) {
       console.error('Error loading For You recommendations:', e);
       this._items.set([]);
