@@ -2996,7 +2996,7 @@ export class MediaDetailModalComponent {
       if (item.type === 'book') {
          const { data: trackData } = await this.supabase.client
             .from('user_media_items')
-            .select('book_id, book:catalog_books(id, external_id, provider, backdrop_url, description, total_pages, release_status, last_synced_at)')
+            .select('book_id, book:catalog_books(id, external_id, provider, backdrop_url, description, total_pages, isbn, publisher, publish_year, genres, rating, release_status, last_synced_at)')
             .eq('id', trackingId)
             .single();
 
@@ -3009,26 +3009,50 @@ export class MediaDetailModalComponent {
          if (bookId) {
             bookChapters = await this.mediaService.getMangaChapters(bookId, userId);
             const syncExtId = bookMeta?.external_id || extId;
+            const hasCoreMeta = Boolean(bookMeta?.description) && Number(bookMeta?.total_pages) > 0;
             const needsSync =
                !MediaDetailModalComponent.attemptedBookSyncIds.has(bookId) &&
-               (!bookMeta?.last_synced_at || bookChapters.length === 0);
+               !bookMeta?.last_synced_at &&
+               !hasCoreMeta;
 
             if (needsSync && syncExtId) {
                MediaDetailModalComponent.attemptedBookSyncIds.add(bookId);
-               await this.invokeCatalogSync('book', bookId, syncExtId);
-               bookChapters = await this.mediaService.getMangaChapters(bookId, userId);
+               void this.invokeCatalogSync('book', bookId, syncExtId).then(async () => {
+                  if (this._item !== item) return;
+                  const refreshed = await this.mediaService.getMangaChapters(bookId, userId);
+                  if (refreshed.length > 0 && this._item === item) {
+                     this.chapters = refreshed;
+                  }
+               });
             }
          }
 
          this.chapters = bookChapters;
          this.relations = dbRelations;
 
+         // Keep item metadata hydrated directly from DB so cache clears never lose pages/description
+         if (bookMeta) {
+            if (bookMeta.description) item.description = bookMeta.description;
+            if (Number(bookMeta.total_pages) > 0) item.metadata.total_prog = Number(bookMeta.total_pages);
+            if (bookMeta.isbn) item.metadata.isbn = bookMeta.isbn;
+            if (bookMeta.publisher) item.metadata.publisher = bookMeta.publisher;
+            if (bookMeta.publish_year) item.metadata.year = Number(bookMeta.publish_year);
+            if (Array.isArray(bookMeta.genres) && bookMeta.genres.length > 0) item.metadata.genres = bookMeta.genres;
+            if (bookMeta.rating !== null && bookMeta.rating !== undefined) item.metadata.rating = Number(bookMeta.rating);
+         }
+
          return {
             book_id: bookId ?? null,
             backdrop_url: bookMeta?.backdrop_url ?? item.backdrop_url ?? null,
             description: bookMeta?.description ?? item.description ?? null,
             metadata: {
-               total_prog: bookMeta?.total_pages ?? item.metadata.total_prog,
+               total_prog: bookMeta?.total_pages ?? item.metadata.total_prog ?? 0,
+               pages: bookMeta?.total_pages ?? item.metadata.total_prog ?? null,
+               isbn: bookMeta?.isbn ?? item.metadata.isbn ?? null,
+               publisher: bookMeta?.publisher ?? item.metadata.publisher ?? null,
+               release_date: bookMeta?.publish_year ? String(bookMeta.publish_year) : (item.metadata.year ? String(item.metadata.year) : null),
+               genres: (Array.isArray(bookMeta?.genres) && bookMeta.genres.length > 0) ? bookMeta.genres : (item.metadata.genres ?? []),
+               rating: bookMeta?.rating ?? item.metadata.rating ?? null,
                release_status: bookMeta?.release_status ?? null
             }
          };
