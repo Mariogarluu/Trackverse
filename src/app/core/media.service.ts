@@ -685,7 +685,7 @@ export class MediaService {
                 creator: dbItem.book.author,
                 extra_info: isManga
                     ? (dbItem.book.total_chapters ? `${dbItem.book.total_chapters} caps` : 'Manga')
-                    : (dbItem.book.type || 'Libro'),
+                    : (dbItem.book.type === 'novel' ? 'Novela' : 'Libro'),
                 total_prog: total,
                 total_volumes: dbItem.book.total_volumes ?? null,
                 year: dbItem.book.publish_year ?? null,

@@ -414,7 +414,7 @@ interface MangaVolumeGroup {
           <!-- Synopsis -->
           <div class="mb-6 text-sm leading-relaxed text-slate-300/90 border-l-2 border-white/10 pl-4">
             <ng-container *ngIf="!editingBookDescription">
-              <p class="whitespace-pre-line">{{ visibleDescription || 'Sin descripción disponible.' }}</p>
+              <p class="whitespace-pre-line">{{ formattedVisibleDescription || 'Sin descripción disponible.' }}</p>
               <button
                 *ngIf="item.type === 'book' && item.tracking && !visibleDescription"
                 type="button"
@@ -1536,6 +1536,16 @@ export class MediaDetailModalComponent {
       return this.details?.description || this.item?.description || null;
    }
 
+   get formattedVisibleDescription(): string {
+      const raw = this.visibleDescription || '';
+      if (!raw) return '';
+      return raw
+         .replace(/\*\*([^*]+)\*\*/g, '$1')
+         .replace(/\*([^*]+)\*/g, '$1')
+         .replace(/__([^_]+)__/g, '$1')
+         .trim();
+   }
+
    get visibleDescription(): string | null {
       const original = this.displayDescription;
       if (!original) return null;
@@ -1787,7 +1797,15 @@ export class MediaDetailModalComponent {
 
    get bookGenres(): string[] {
       const list = this.details?.metadata?.genres ?? this.item?.metadata?.genres ?? [];
-      return Array.isArray(list) ? list.slice(0, 4) : [];
+      if (!Array.isArray(list)) return [];
+      return list
+         .map((g: string) =>
+            String(g || '')
+               .replace(/^(?:series|genre|subject|type|collection):/i, '')
+               .trim()
+         )
+         .filter(Boolean)
+         .slice(0, 4);
    }
 
    get bookProgressPercent(): number {
