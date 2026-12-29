@@ -2364,6 +2364,86 @@ export class MediaDetailModalComponent {
       this.showDeleteConfirm = false;
    }
 
+   private async enrichTrackedBookFromRemote(item: UniversalMediaItem) {
+      const externalId = item.external_id || item.id;
+      try {
+         const remoteData = await this.fetchMediaDetails('book', externalId);
+         if (!remoteData || this._item !== item) return;
+
+         this.details = this.details
+            ? {
+                 ...this.details,
+                 description: this.details.description || remoteData.description,
+                 cover_url: this.details.cover_url || remoteData.cover_url,
+                 metadata: {
+                    ...remoteData.metadata,
+                    ...this.details.metadata,
+                    publisher: this.details.metadata?.publisher || remoteData.metadata?.publisher || null,
+                    isbn: this.details.metadata?.isbn || remoteData.metadata?.isbn || null,
+                    release_date: this.details.metadata?.release_date || remoteData.metadata?.release_date || null,
+                    genres: (this.details.metadata?.genres?.length ? this.details.metadata.genres : remoteData.metadata?.genres) || [],
+                    total_prog: Number(this.details.metadata?.total_prog) > 0
+                       ? this.details.metadata.total_prog
+                       : (remoteData.metadata?.total_prog ?? 0),
+                    pages: Number(this.details.metadata?.pages) > 0
+                       ? this.details.metadata.pages
+                       : (remoteData.metadata?.pages ?? null),
+                 }
+              }
+            : remoteData;
+
+         const dbUpdates: {
+            description?: string | null;
+            total_pages?: number | null;
+            isbn?: string | null;
+            publisher?: string | null;
+            publish_year?: number | null;
+            genres?: string[] | null;
+         } = {};
+
+         if (!item.description && remoteData.description) {
+            item.description = remoteData.description;
+            dbUpdates.description = remoteData.description;
+            void this.maybeAutoTranslateDescription(item);
+         }
+         if (!(Number(item.metadata?.total_prog) > 0) && Number(remoteData.metadata?.total_prog) > 0) {
+            const p = Math.round(Number(remoteData.metadata.total_prog));
+            item.metadata.total_prog = p;
+            dbUpdates.total_pages = p;
+         }
+         if (remoteData.metadata?.isbn && !item.metadata?.isbn) {
+            item.metadata.isbn = remoteData.metadata.isbn;
+            dbUpdates.isbn = remoteData.metadata.isbn;
+         }
+         if (remoteData.metadata?.publisher && !item.metadata?.publisher) {
+            item.metadata.publisher = remoteData.metadata.publisher;
+            dbUpdates.publisher = remoteData.metadata.publisher;
+         }
+         if (remoteData.metadata?.release_date && !item.metadata?.year) {
+            const yMatch = String(remoteData.metadata.release_date).match(/\d{4}/);
+            if (yMatch) {
+               const y = Number(yMatch[0]);
+               item.metadata.year = y;
+               dbUpdates.publish_year = y;
+            }
+         }
+         if (Array.isArray(remoteData.metadata?.genres) && remoteData.metadata.genres.length > 0 && !item.metadata?.genres?.length) {
+            item.metadata.genres = remoteData.metadata.genres;
+            dbUpdates.genres = remoteData.metadata.genres;
+         }
+
+         if (this.relations.length === 0 && Array.isArray(remoteData.relations) && remoteData.relations.length > 0) {
+            this.relations = remoteData.relations;
+         }
+
+         if (Object.keys(dbUpdates).length > 0) {
+            await this.mediaService.updateCatalogBookMetaByExternalId(externalId, dbUpdates);
+         }
+      } catch (e) {
+         console.warn('Could not enrich tracked book from remote:', e);
+      }
+   }
+
    async loadDetails(item: UniversalMediaItem) {
       this.loadingDetails = true;
       this.details = null;
@@ -2384,6 +2464,19 @@ export class MediaDetailModalComponent {
                this.details = dbData;
                void this.maybeAutoTranslateDescription(item);
                this.loadingDetails = false;
+
+               // Enrich tracked books that are missing editorial metadata or saga relations
+               if (item.type === 'book') {
+                  const needsBookEnrich =
+                     !this.bookPublisher ||
+                     !this.bookIsbn ||
+                     !(Number(this.displayTotalProg) > 0) ||
+                     !this.visibleDescription ||
+                     this.relations.length === 0;
+                  if (needsBookEnrich) {
+                     void this.enrichTrackedBookFromRemote(item);
+                  }
+               }
                return;
             }
          }
