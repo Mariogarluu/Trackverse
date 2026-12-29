@@ -152,6 +152,7 @@ export interface UniversalMediaItem {
         publisher?: string | null;
         genres?: string[] | null;
         original_title?: string | null;
+        alt_titles?: string[] | null;
         vote_count?: number | null;
         popularity?: number | null;
         release_status?: string | null;

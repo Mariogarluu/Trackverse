@@ -528,6 +528,23 @@ interface RatingBucket {
             Restablecer
           </button>
         </div>
+
+        <!-- Library duplicate scanner -->
+        <div class="rounded-2xl bg-surface/75 backdrop-blur-md border border-hairline px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p class="text-sm font-medium text-ink">Integridad de biblioteca</p>
+            <p class="text-xs text-muted mt-0.5">
+              Compara título principal, título original y alias en inglés para detectar posibles duplicados.
+            </p>
+          </div>
+          <button
+            type="button"
+            (click)="onScanDuplicates()"
+            class="px-3.5 py-2 rounded-xl bg-elevated hover:bg-white/10 border border-hairline text-xs font-medium text-ink transition-colors shrink-0"
+          >
+            Revisar duplicados
+          </button>
+        </div>
       </section>
 
       <!-- Recent Activity Grid -->
@@ -573,6 +590,16 @@ export class ProfileComponent implements OnInit {
     this.forYouService.clearDismissed();
     this.dismissedForYouCount.set(0);
     this.toast.success('Recomendaciones descartadas restablecidas');
+  }
+
+  onScanDuplicates() {
+    const groups = this.mediaService.findLibraryDuplicates(this.library());
+    if (groups.length === 0) {
+      this.toast.success('Todo limpio: no se encontraron duplicados en tu biblioteca');
+      return;
+    }
+    const preview = groups.slice(0, 3).map(g => g[0].title).join(', ');
+    this.toast.info(`Se detectaron ${groups.length} posibles duplicado(s): ${preview}`);
   }
 
   private readonly categoryDefinitions: { type: MediaType; label: string; color: string }[] = [

@@ -32,6 +32,7 @@ interface SearchResultItem {
     rating: number | null;
     year: number | null;
     original_title?: string | null;
+    alt_titles?: string[] | null;
     vote_count?: number | null;
     popularity?: number | null;
     release_status?: string | null;
@@ -1150,9 +1151,11 @@ function deduplicateAndSort(
     const origTitle = c.item.metadata.original_title || "";
     const combinedTitle = `${title} ${origTitle}`;
 
-    // Exact match boost on original_title too
+    // Exact match boost on original_title or any altTitle too
     if (canonicalKey(origTitle) === qKey) {
       score += 40;
+    } else if (c.altTitles.some((alt) => canonicalKey(alt) === qKey)) {
+      score += 36;
     }
 
     // Completitud de metadatos
@@ -1188,7 +1191,30 @@ function deduplicateAndSort(
   // Unified score sort (relevance + completeness + popularity/votes - extras)
   finalCandidates.sort((a, b) => computeUnifiedSearchScore(b) - computeUnifiedSearchScore(a));
 
-  return finalCandidates.map((c) => c.item);
+  return finalCandidates.map((c) => {
+    const titleKey = canonicalKey(c.item.title);
+    const seen = new Set<string>(titleKey ? [titleKey] : []);
+    const cleanAlts: string[] = [];
+    const rawAlts = [
+      ...(c.item.metadata.original_title ? [c.item.metadata.original_title] : []),
+      ...c.altTitles,
+    ];
+    for (const alt of rawAlts) {
+      const trimmed = (alt || "").trim();
+      const k = canonicalKey(trimmed);
+      if (!trimmed || !k || seen.has(k)) continue;
+      seen.add(k);
+      cleanAlts.push(trimmed);
+      if (cleanAlts.length >= 8) break;
+    }
+    if (!c.item.metadata.original_title && cleanAlts.length > 0) {
+      c.item.metadata.original_title = cleanAlts[0];
+    }
+    if (cleanAlts.length > 0) {
+      c.item.metadata.alt_titles = cleanAlts;
+    }
+    return c.item;
+  });
 }
 
 // --- Handler ---

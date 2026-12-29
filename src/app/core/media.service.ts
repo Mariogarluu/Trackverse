@@ -95,6 +95,90 @@ export class MediaService {
     }
 
     /**
+     * Persiste `original_title` y `alt_titles` en la tabla de catálogo correspondiente.
+     */
+    async updateCatalogTitles(
+        type: MediaType,
+        externalId: string,
+        originalTitle?: string | null,
+        altTitles?: string[] | null
+    ) {
+        const table =
+            type === 'game' ? 'catalog_games' :
+            type === 'movie' ? 'catalog_movies' :
+            (type === 'show' || type === 'anime') ? 'catalog_shows' :
+            'catalog_books';
+
+        const updates: Record<string, any> = {};
+        if (originalTitle) updates['original_title'] = originalTitle;
+        if (Array.isArray(altTitles) && altTitles.length > 0) updates['alt_titles'] = altTitles;
+        if (Object.keys(updates).length === 0) return { error: null };
+
+        return await this.supabase.client
+            .from(table as any)
+            .update(updates)
+            .eq('external_id', externalId);
+    }
+
+    /**
+     * Comprueba si un ítem coincide con una búsqueda comparando
+     * `title`, `original_title`, `alt_titles` y `creator` (sin tildes ni mayúsculas).
+     */
+    matchesSearchQuery(item: UniversalMediaItem, rawQuery: string): boolean {
+        const norm = (v: string) =>
+            v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+        const q = norm(rawQuery);
+        if (!q) return true;
+
+        const fields = [
+            item.title,
+            item.metadata?.original_title || '',
+            item.metadata?.creator || '',
+            ...(item.metadata?.alt_titles || [])
+        ];
+        return fields.some(f => norm(f).includes(q));
+    }
+
+    /**
+     * Escanea la biblioteca en busca de posibles duplicados del mismo tipo
+     * cruzando `title`, `original_title` y `alt_titles`.
+     */
+    findLibraryDuplicates(library: UniversalMediaItem[]): UniversalMediaItem[][] {
+        const norm = (v: string) =>
+            v.toLowerCase().normalize('NFD').replace(/[\u0300-\u306f\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+        const keyToItems = new Map<string, UniversalMediaItem[]>();
+        for (const item of library) {
+            const keys = new Set<string>();
+            const rawNames = [
+                item.title,
+                item.metadata?.original_title || '',
+                ...(item.metadata?.alt_titles || [])
+            ];
+            for (const name of rawNames) {
+                const k = norm(name);
+                if (k && k.length >= 3) keys.add(`${item.type}::${k}`);
+            }
+            for (const key of keys) {
+                const list = keyToItems.get(key) ?? [];
+                if (!list.some(x => x.id === item.id)) list.push(item);
+                keyToItems.set(key, list);
+            }
+        }
+
+        const seenGroups = new Set<string>();
+        const groups: UniversalMediaItem[][] = [];
+        for (const list of keyToItems.values()) {
+            if (list.length < 2) continue;
+            const sig = list.map(i => i.id).sort().join('|');
+            if (seenGroups.has(sig)) continue;
+            seenGroups.add(sig);
+            groups.push(list);
+        }
+        return groups;
+    }
+
+    /**
      * Actualiza metadatos manuales de un libro (páginas totales / sinopsis)
      * en `trackverse.catalog_books` a partir de su `external_id`.
      */
@@ -641,6 +725,8 @@ export class MediaService {
                 extra_info: dbItem.game.platforms?.join(', ') || (dbItem.game.release_year ? String(dbItem.game.release_year) : 'Videojuego'),
                 total_prog: total,
                 year: dbItem.game.release_year ?? null,
+                original_title: dbItem.game.original_title ?? null,
+                alt_titles: dbItem.game.alt_titles ?? null,
                 rating: dbItem.game.rating ?? null,
                 release_status: dbItem.game.release_status ?? null
             };
@@ -664,6 +750,8 @@ export class MediaService {
                     ? (total ? `${total} eps · Anime` : 'Anime')
                     : (seasons ? `${seasons} temporadas` : 'Serie de TV'),
                 total_prog: total,
+                original_title: dbItem.show.original_title ?? null,
+                alt_titles: dbItem.show.alt_titles ?? null,
                 rating: dbItem.show.rating ?? null,
                 release_status: dbItem.show.release_status ?? null
             };
@@ -692,6 +780,8 @@ export class MediaService {
                 isbn: dbItem.book.isbn ?? null,
                 publisher: dbItem.book.publisher ?? null,
                 genres: dbItem.book.genres ?? null,
+                original_title: dbItem.book.original_title ?? null,
+                alt_titles: dbItem.book.alt_titles ?? null,
                 rating: dbItem.book.rating ?? null,
                 release_status: dbItem.book.release_status ?? null
             };
@@ -710,6 +800,8 @@ export class MediaService {
                 extra_info: yearStr || 'Película',
                 total_prog: total,
                 year: yearStr ? Number(yearStr) : null,
+                original_title: dbItem.movie.original_title ?? null,
+                alt_titles: dbItem.movie.alt_titles ?? null,
                 rating: dbItem.movie.vote_average ?? null,
                 release_status: dbItem.movie.release_status ?? null
             };

@@ -925,10 +925,7 @@ export class LibraryComponent implements OnInit {
     }
 
     if (query) {
-      list = list.filter(i =>
-        i.title.toLowerCase().includes(query) ||
-        (i.metadata?.creator?.toLowerCase().includes(query) ?? false)
-      );
+      list = list.filter(i => this.mediaService.matchesSearchQuery(i, query));
     }
 
     return [...list].sort((a, b) => {

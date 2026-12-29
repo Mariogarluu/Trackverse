@@ -216,9 +216,16 @@ interface MangaVolumeGroup {
                 </span>
               </div>
 
-              <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight mb-1.5">
+              <h2 class="text-2xl sm:text-3xl font-bold tracking-tight text-white leading-tight mb-1">
                 {{ item.title }}
               </h2>
+
+              <p
+                *ngIf="displayOriginalTitle"
+                class="text-xs text-slate-400/90 italic mb-1.5 truncate"
+                [title]="displayOriginalTitle">
+                Título original: <span class="not-italic text-slate-300">{{ displayOriginalTitle }}</span>
+              </p>
 
               <p class="text-sm text-slate-300 flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span *ngIf="item.metadata?.creator" class="font-medium text-slate-200">{{ item.metadata.creator }}</span>
@@ -1713,6 +1720,13 @@ export class MediaDetailModalComponent {
    getFriendInitial(username: string): string {
       const clean = username?.trim();
       return clean ? clean.charAt(0).toUpperCase() : '?';
+   }
+
+   get displayOriginalTitle(): string | null {
+      const orig = (this.details?.metadata?.original_title ?? this.item?.metadata?.original_title ?? '').trim();
+      if (!orig) return null;
+      const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+      return norm(orig) !== norm(this.item?.title || '') ? orig : null;
    }
 
    get displayRating(): number | null {

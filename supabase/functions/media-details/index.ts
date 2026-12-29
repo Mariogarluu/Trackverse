@@ -2034,6 +2034,15 @@ async function fetchOpenLibraryDetails(
     }
   }
 
+  const firstSeriesName = genres
+    .find((g) => /^series:/i.test(g))
+    ?.replace(/^series:/i, "")
+    .trim() || null;
+  const originalTitle =
+    firstSeriesName && firstSeriesName.toLowerCase() !== title.toLowerCase()
+      ? firstSeriesName
+      : null;
+
   return {
     provider: "open_library",
     id: `ol-${cleanId}`,
@@ -2052,6 +2061,7 @@ async function fetchOpenLibraryDetails(
       isbn,
       rating,
       genres,
+      ...(originalTitle ? { original_title: originalTitle, alt_titles: [originalTitle] } : {}),
       ...(chapters.length > 0 ? { chapters_count: chapters.length } : {}),
     },
     ...(chapters.length > 0 ? { chapters } : {}),
