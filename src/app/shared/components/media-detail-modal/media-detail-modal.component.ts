@@ -1133,20 +1133,32 @@ interface MangaVolumeGroup {
           </section>
 
           <!-- 4. RELATED WORKS: Sequels, Prequels, Spin-offs & Franchise -->
-          <section *ngIf="!loadingDetails && relations.length > 0" class="mb-2">
-            <div class="flex items-center justify-between mb-3">
-              <div class="flex items-center gap-2">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <section *ngIf="!loadingDetails && displayedRelations.length > 0" class="mb-2">
+            <div class="flex items-center justify-between gap-3 mb-3">
+              <div class="flex items-center gap-2 min-w-0">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-primary shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
                 </svg>
-                <h3 class="text-sm font-semibold tracking-wide text-white uppercase">Secuelas, precuelas y spin-offs</h3>
+                <h3 class="text-sm font-semibold tracking-wide text-white uppercase truncate">
+                  {{ item.type === 'book' ? 'Saga y libros del autor (por orden de salida)' : 'Secuelas, precuelas y spin-offs' }}
+                </h3>
               </div>
-              <span class="text-xs text-slate-400">{{ relations.length }} obras</span>
+              <div class="flex items-center gap-2 shrink-0">
+                <button
+                  *ngIf="hasSession && untrackedDisplayedRelations.length > 1"
+                  type="button"
+                  (click)="followAllSagaRelations()"
+                  [disabled]="followingSaga"
+                  class="px-2.5 py-1 rounded-lg bg-primary/15 hover:bg-primary border border-primary/35 text-[11px] font-semibold text-primary hover:text-white transition-colors disabled:opacity-50 whitespace-nowrap">
+                  {{ followingSaga ? 'Añadiendo...' : '+ Seguir saga (' + untrackedDisplayedRelations.length + ')' }}
+                </button>
+                <span class="text-xs text-slate-400">{{ displayedRelations.length }} obras</span>
+              </div>
             </div>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div
-                *ngFor="let rel of relations"
+                *ngFor="let rel of displayedRelations; let i = index"
                 class="flex items-center gap-3 p-2.5 rounded-xl bg-[#181C26] border border-white/5 hover:border-white/20 transition-colors">
                 <button
                   type="button"
@@ -1159,6 +1171,11 @@ interface MangaVolumeGroup {
                   >
                   <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-1.5 mb-1">
+                      <span
+                        *ngIf="item.type === 'book'"
+                        class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-white/10 text-slate-200 tabular-nums">
+                        #{{ i + 1 }}
+                      </span>
                       <span class="px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider font-semibold bg-primary/15 text-primary">
                         {{ getRelationLabel(rel.relation_type) }}
                       </span>
@@ -1440,6 +1457,7 @@ export class MediaDetailModalComponent {
    bulkUpdatingChapters = false;
    addingRelationIds = new Set<string>();
    addedRelationIds = new Set<string>();
+   followingSaga = false;
    updatingDlcIds = new Set<string>();
    libraryStatusByExternalId = new Map<string, MediaStatus>();
    libraryStatusByTypeTitle = new Map<string, MediaStatus>();
@@ -3442,6 +3460,81 @@ export class MediaDetailModalComponent {
       if (!error) {
          this.item.tracking.progress = nextProgress;
          this.statusUpdated.emit();
+      }
+   }
+
+   get displayedRelations(): MediaRelation[] {
+      if (!this.relations?.length) return [];
+      let list = [...this.relations];
+      if (this.item?.type === 'book') {
+         const norm = (v: string) =>
+            v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+         const rawGenres = this.details?.metadata?.genres ?? this.item?.metadata?.genres ?? [];
+         const seriesNames = new Set<string>(
+            (Array.isArray(rawGenres) ? rawGenres : [])
+               .map((g: string) => norm(String(g).replace(/^(?:series|genre|subject):/i, '')))
+               .filter(Boolean)
+         );
+         const selfTitle = norm(this.item.title || '');
+         list = list.filter(rel => {
+            const rt = norm(rel.title || '');
+            if (!rt || rt === selfTitle) return false;
+            if (seriesNames.has(rt)) return false;
+            return true;
+         });
+         list.sort((a, b) => {
+            const ya = a.release_date ? parseInt(String(a.release_date).slice(0, 4), 10) : 9999;
+            const yb = b.release_date ? parseInt(String(b.release_date).slice(0, 4), 10) : 9999;
+            return ya - yb;
+         });
+      }
+      return list;
+   }
+
+   get untrackedDisplayedRelations(): MediaRelation[] {
+      return this.displayedRelations.filter(rel => !this.getRelationStatus(rel));
+   }
+
+   async followAllSagaRelations() {
+      if (!this.hasSession || !this.currentUserId || this.followingSaga) return;
+      const toAdd = this.untrackedDisplayedRelations;
+      if (toAdd.length === 0) return;
+
+      this.followingSaga = true;
+      let added = 0;
+      try {
+         for (const rel of toAdd) {
+            try {
+               const targetExt = rel.target_external_id || rel.external_id;
+               const targetType = (rel.target_type || rel.type) as MediaType;
+               const relatedItem: UniversalMediaItem = {
+                  id: targetExt,
+                  external_id: targetExt,
+                  type: targetType,
+                  title: rel.target_title || rel.title,
+                  cover_url: rel.target_cover_url ?? rel.cover_url ?? null,
+                  metadata: {
+                     creator: this.item?.metadata?.creator ?? null,
+                     year: rel.release_date ? parseInt(String(rel.release_date).slice(0, 4), 10) || null : null
+                  },
+                  tracking: null
+               };
+               const res = await this.mediaService.trackItem(this.currentUserId, relatedItem, 'pending');
+               if (!res?.error) {
+                  this.addedRelationIds.add(rel.external_id);
+                  this.libraryStatusByExternalId.set(targetExt, 'pending');
+                  added++;
+               }
+            } catch {
+               // continue adding remaining books in saga
+            }
+         }
+         if (added > 0) {
+            this.toast.success(`${added} obra${added === 1 ? '' : 's'} de la saga añadida${added === 1 ? '' : 's'} a Pendientes`);
+            this.statusUpdated.emit();
+         }
+      } finally {
+         this.followingSaga = false;
       }
    }
 

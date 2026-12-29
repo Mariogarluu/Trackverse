@@ -1963,14 +1963,20 @@ async function fetchOpenLibraryDetails(
         const sData = await sRes.json();
         const docs = Array.isArray(sData?.docs) ? sData.docs : [];
         const normSelf = title.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+        const seriesGenreNames = new Set(
+          genres
+            .filter((g) => /^series:/i.test(g))
+            .map((g) => g.replace(/^series:/i, "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim())
+            .filter(Boolean),
+        );
 
         for (const doc of docs) {
           const docWorkId = String(doc?.key || "").replace(/^\/works\//, "");
           if (!docWorkId) continue;
           const docTitle = cleanText(doc?.title);
           if (!docTitle) continue;
-          const isSelf = docWorkId === cleanId ||
-            docTitle.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim() === normSelf;
+          const normDoc = docTitle.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+          const isSelf = docWorkId === cleanId || normDoc === normSelf;
 
           if (isSelf) {
             if (!coverUrl && doc.cover_i) {
@@ -1997,7 +2003,12 @@ async function fetchOpenLibraryDetails(
             continue;
           }
 
-          if (relations.length < 8) {
+          // Skip English/original duplicate matching the exact series name (e.g. "Dungeon Crawler Carl" on "Carl el Mazmorrero")
+          if (seriesGenreNames.has(normDoc)) {
+            continue;
+          }
+
+          if (relations.length < 12) {
             relations.push({
               external_id: `ol-${docWorkId}`,
               type: "book",
@@ -2010,6 +2021,13 @@ async function fetchOpenLibraryDetails(
             });
           }
         }
+
+        // Order saga books chronologically by release year (oldest first)
+        relations.sort((a, b) => {
+          const ya = a.release_date ? parseInt(a.release_date.slice(0, 4), 10) : 9999;
+          const yb = b.release_date ? parseInt(b.release_date.slice(0, 4), 10) : 9999;
+          return ya - yb;
+        });
       }
     } catch {
       // Optional relations & enrichment
