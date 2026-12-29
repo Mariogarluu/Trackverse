@@ -1764,12 +1764,82 @@ function normalizeGoogleBookCover(imageLinks: any): string | null {
   return raw.replace(/^http:/i, "https:").replace(/&edge=curl/gi, "");
 }
 
+async function fetchGoogleBooksEnrichment(
+  title: string,
+  author: string,
+  isbn: string | null,
+): Promise<{
+  description: string | null;
+  pages: number | null;
+  publisher: string | null;
+  release_date: string | null;
+  isbn: string | null;
+  cover_url: string | null;
+  rating: number | null;
+  genres: string[];
+} | null> {
+  const apiKey = Deno.env.get("GOOGLE_BOOKS_API_KEY");
+  const queries: string[] = [];
+  if (isbn) queries.push(`isbn:${isbn}`);
+  if (title) {
+    const cleanAuthor = author && author !== "Autor desconocido" ? author : "";
+    queries.push(
+      cleanAuthor
+        ? `intitle:${title} inauthor:${cleanAuthor}`
+        : `intitle:${title}`,
+    );
+  }
+
+  for (const q of queries) {
+    try {
+      let url =
+        `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=3`;
+      if (apiKey) url += `&key=${encodeURIComponent(apiKey)}`;
+
+      const res = await fetchWithTimeout(url, {}, 5000);
+      if (!res.ok) continue;
+      const data = await res.json();
+      const items = Array.isArray(data?.items) ? data.items : [];
+      const best =
+        items.find((it: any) => it?.volumeInfo?.description) || items[0];
+      const info = best?.volumeInfo;
+      if (!info) continue;
+
+      const foundIsbn =
+        (info.industryIdentifiers || []).find((i: any) => i?.type === "ISBN_13")
+          ?.identifier ||
+        info.industryIdentifiers?.[0]?.identifier ||
+        isbn ||
+        null;
+
+      return {
+        description: stripHtml(info.description),
+        pages: typeof info.pageCount === "number" && info.pageCount > 0
+          ? info.pageCount
+          : null,
+        publisher: cleanText(info.publisher) || null,
+        release_date: info.publishedDate || null,
+        isbn: foundIsbn,
+        cover_url: normalizeGoogleBookCover(info.imageLinks),
+        rating: typeof info.averageRating === "number"
+          ? Math.round(info.averageRating * 2 * 10) / 10
+          : null,
+        genres: Array.isArray(info.categories) ? info.categories.slice(0, 6) : [],
+      };
+    } catch {
+      // Silent fallback to Open Library
+    }
+  }
+  return null;
+}
+
 async function fetchOpenLibraryDetails(
   olWorkId: string,
 ): Promise<MediaDetailsData | null> {
   const cleanId = olWorkId.replace(/^(?:book-)?ol-/, "").replace(/^\/works\//, "");
   const res = await fetchWithTimeout(
     `https://openlibrary.org/works/${encodeURIComponent(cleanId)}.json`,
+    { headers: { "User-Agent": EXTERNAL_USER_AGENT, Accept: "application/json" } },
   );
   if (!res.ok) {
     if (res.status === 404) return null;
@@ -1783,7 +1853,7 @@ async function fetchOpenLibraryDetails(
     try {
       const aRes = await fetchWithTimeout(
         `https://openlibrary.org${authorKey}.json`,
-        {},
+        { headers: { "User-Agent": EXTERNAL_USER_AGENT, Accept: "application/json" } },
         5000,
       );
       if (aRes.ok) {
@@ -1796,43 +1866,162 @@ async function fetchOpenLibraryDetails(
   }
 
   let pages: number | null = null;
+  let isbn: string | null = null;
+  let publisher: string | null = null;
+  let editionDate: string | null = null;
+  let editionCoverId: number | null = null;
   let chapters: ChapterItem[] = [];
+
   try {
     const edRes = await fetchWithTimeout(
-      `https://openlibrary.org/works/${encodeURIComponent(cleanId)}/editions.json?limit=15`,
+      `https://openlibrary.org/works/${encodeURIComponent(cleanId)}/editions.json?limit=25`,
       { headers: { "User-Agent": EXTERNAL_USER_AGENT, Accept: "application/json" } },
       EXTERNAL_API_TIMEOUT_MS,
     );
     if (edRes.ok) {
       const edData = await edRes.json();
       const entries = Array.isArray(edData?.entries) ? edData.entries : [];
-      const found = entries.find(
-        (e: any) => typeof e?.number_of_pages === "number" && e.number_of_pages > 0,
-      );
-      if (found) pages = found.number_of_pages;
+
+      const pageValues = entries
+        .map((e: any) => (typeof e?.number_of_pages === "number" && e.number_of_pages > 0 ? e.number_of_pages : null))
+        .filter((n: number | null): n is number => n !== null)
+        .sort((a: number, b: number) => a - b);
+      if (pageValues.length > 0) {
+        pages = pageValues[Math.floor(pageValues.length / 2)];
+      }
+
+      for (const e of entries) {
+        if (!isbn) {
+          const i13 = Array.isArray(e?.isbn_13) ? e.isbn_13.find(Boolean) : null;
+          const i10 = Array.isArray(e?.isbn_10) ? e.isbn_10.find(Boolean) : null;
+          if (i13 || i10) isbn = String(i13 || i10);
+        }
+        if (!publisher && Array.isArray(e?.publishers) && e.publishers.length > 0) {
+          publisher = cleanText(e.publishers[0]) || null;
+        }
+        if (!editionDate && e?.publish_date) {
+          editionDate = String(e.publish_date);
+        }
+        if (!editionCoverId && Array.isArray(e?.covers)) {
+          const c = e.covers.find((v: unknown) => typeof v === "number" && v > 0);
+          if (c) editionCoverId = c;
+        }
+      }
+
       chapters = extractBestTocFromEditions(entries);
     }
   } catch {
-    // Pages and TOC optional
+    // Pages, ISBN and TOC optional
   }
 
   const rawDesc =
     typeof work?.description === "string"
       ? work.description
       : work?.description?.value;
-  const coverId = Array.isArray(work?.covers)
+  let description = stripHtml(rawDesc);
+  const workCoverId = Array.isArray(work?.covers)
     ? work.covers.find((c: unknown) => typeof c === "number" && c > 0)
     : null;
-  const releaseDate = work?.first_publish_date || null;
+  let coverUrl = (workCoverId || editionCoverId)
+    ? `https://covers.openlibrary.org/b/id/${workCoverId || editionCoverId}-L.jpg`
+    : (isbn ? `https://covers.openlibrary.org/b/isbn/${isbn}-L.jpg` : null);
+  let releaseDate: string | null = work?.first_publish_date || editionDate || null;
+  let genres: string[] = Array.isArray(work?.subjects)
+    ? work.subjects.slice(0, 6)
+    : [];
+  let rating: number | null = null;
+
+  const title = cleanText(work?.title) || "Sin título";
+
+  // Step 2: Cross-enrich missing metadata from Google Books (ISBN first, then title+author)
+  if (!description || !pages || !coverUrl || !publisher || !releaseDate || genres.length === 0) {
+    const gb = await fetchGoogleBooksEnrichment(title, authorName, isbn);
+    if (gb) {
+      if (!description && gb.description) description = gb.description;
+      if (!pages && gb.pages) pages = gb.pages;
+      if (!isbn && gb.isbn) isbn = gb.isbn;
+      if (!publisher && gb.publisher) publisher = gb.publisher;
+      if (!releaseDate && gb.release_date) releaseDate = gb.release_date;
+      if (!coverUrl && gb.cover_url) coverUrl = gb.cover_url;
+      if (genres.length === 0 && gb.genres.length > 0) genres = gb.genres;
+      if (rating === null && gb.rating !== null) rating = gb.rating;
+    }
+  }
+
+  // Step 3 & 4: Query Open Library by author for missing self-metadata AND same-author/saga relations
+  const relations: RelationItem[] = [];
+  if (authorName && authorName !== "Autor desconocido") {
+    try {
+      const sUrl =
+        `https://openlibrary.org/search.json?author=${encodeURIComponent(authorName)}&limit=12&fields=key,title,first_publish_year,cover_i,number_of_pages_median,ratings_average,subject,isbn,publisher`;
+      const sRes = await fetchWithTimeout(
+        sUrl,
+        { headers: { "User-Agent": EXTERNAL_USER_AGENT, Accept: "application/json" } },
+        6000,
+      );
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        const docs = Array.isArray(sData?.docs) ? sData.docs : [];
+        const normSelf = title.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+
+        for (const doc of docs) {
+          const docWorkId = String(doc?.key || "").replace(/^\/works\//, "");
+          if (!docWorkId) continue;
+          const docTitle = cleanText(doc?.title);
+          if (!docTitle) continue;
+          const isSelf = docWorkId === cleanId ||
+            docTitle.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim() === normSelf;
+
+          if (isSelf) {
+            if (!coverUrl && doc.cover_i) {
+              coverUrl = `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`;
+            }
+            if (!pages && typeof doc.number_of_pages_median === "number" && doc.number_of_pages_median > 0) {
+              pages = doc.number_of_pages_median;
+            }
+            if (!releaseDate && doc.first_publish_year) {
+              releaseDate = String(doc.first_publish_year);
+            }
+            if (!rating && typeof doc.ratings_average === "number" && doc.ratings_average > 0) {
+              rating = Math.round(doc.ratings_average * 2 * 10) / 10;
+            }
+            if (!isbn && Array.isArray(doc.isbn) && doc.isbn.length > 0) {
+              isbn = String(doc.isbn[0]);
+            }
+            if (!publisher && Array.isArray(doc.publisher) && doc.publisher.length > 0) {
+              publisher = cleanText(doc.publisher[0]) || null;
+            }
+            if (genres.length === 0 && Array.isArray(doc.subject)) {
+              genres = doc.subject.slice(0, 6);
+            }
+            continue;
+          }
+
+          if (relations.length < 8) {
+            relations.push({
+              external_id: `ol-${docWorkId}`,
+              type: "book",
+              title: docTitle,
+              cover_url: doc.cover_i
+                ? `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`
+                : null,
+              relation_type: "same_franchise",
+              release_date: doc.first_publish_year ? String(doc.first_publish_year) : null,
+            });
+          }
+        }
+      }
+    } catch {
+      // Optional relations & enrichment
+    }
+  }
 
   return {
     provider: "open_library",
     id: `ol-${cleanId}`,
-    title: cleanText(work?.title) || "Sin título",
-    description: stripHtml(rawDesc),
-    cover_url: coverId
-      ? `https://covers.openlibrary.org/b/id/${coverId}-L.jpg`
-      : null,
+    title,
+    description,
+    cover_url: coverUrl,
     backdrop_url: null,
     metadata: {
       creator: authorName,
@@ -1841,10 +2030,14 @@ async function fetchOpenLibraryDetails(
       pages,
       author: authorName,
       release_date: releaseDate,
-      genres: Array.isArray(work?.subjects) ? work.subjects.slice(0, 6) : [],
+      publisher,
+      isbn,
+      rating,
+      genres,
       ...(chapters.length > 0 ? { chapters_count: chapters.length } : {}),
     },
     ...(chapters.length > 0 ? { chapters } : {}),
+    ...(relations.length > 0 ? { relations } : {}),
   };
 }
 

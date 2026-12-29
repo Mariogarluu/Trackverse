@@ -95,6 +95,27 @@ export class MediaService {
     }
 
     /**
+     * Actualiza metadatos manuales de un libro (páginas totales / sinopsis)
+     * en `trackverse.catalog_books` a partir de su `external_id`.
+     */
+    async updateCatalogBookMetaByExternalId(
+        externalId: string,
+        updates: {
+            total_pages?: number | null;
+            description?: string | null;
+            isbn?: string | null;
+            publisher?: string | null;
+            publish_year?: number | null;
+            genres?: string[] | null;
+        }
+    ) {
+        return await this.supabase.client
+            .from('catalog_books')
+            .update(updates)
+            .eq('external_id', externalId);
+    }
+
+    /**
      * Elimina un ítem de la biblioteca del usuario.
      */
     async deleteTracking(itemId: string) {
@@ -667,6 +688,10 @@ export class MediaService {
                     : (dbItem.book.type || 'Libro'),
                 total_prog: total,
                 total_volumes: dbItem.book.total_volumes ?? null,
+                year: dbItem.book.publish_year ?? null,
+                isbn: dbItem.book.isbn ?? null,
+                publisher: dbItem.book.publisher ?? null,
+                genres: dbItem.book.genres ?? null,
                 rating: dbItem.book.rating ?? null,
                 release_status: dbItem.book.release_status ?? null
             };

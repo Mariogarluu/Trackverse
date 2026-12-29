@@ -313,6 +313,10 @@ type TrackverseSchema = {
                 total_volumes: number | null
                 type: TrackverseBookType | null
                 rating: number | null
+                isbn: string | null
+                publisher: string | null
+                publish_year: number | null
+                genres: string[] | null
                 release_status: string | null
                 last_synced_at: string | null
                 created_at: string
@@ -331,6 +335,10 @@ type TrackverseSchema = {
                 total_volumes?: number | null
                 type?: TrackverseBookType | null
                 rating?: number | null
+                isbn?: string | null
+                publisher?: string | null
+                publish_year?: number | null
+                genres?: string[] | null
                 release_status?: string | null
                 last_synced_at?: string | null
                 created_at?: string
@@ -349,6 +357,10 @@ type TrackverseSchema = {
                 total_volumes?: number | null
                 type?: TrackverseBookType | null
                 rating?: number | null
+                isbn?: string | null
+                publisher?: string | null
+                publish_year?: number | null
+                genres?: string[] | null
                 release_status?: string | null
                 last_synced_at?: string | null
                 created_at?: string

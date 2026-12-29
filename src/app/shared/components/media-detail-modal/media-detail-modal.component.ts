@@ -26,6 +26,7 @@ import { ToastService } from '../../../core/toast.service';
 import { SupabaseService } from '../../../core/supabase.service';
 import { detectEpisodicSeries } from '../../../core/episodic-detector';
 import { buildProviderUrl, getActionablePlatformLinks, PlatformLinkItem } from '../../../core/platform-links';
+import { BookLinkItem, getBookActionLinks } from '../../../core/book-links';
 import { RatingStarsComponent } from '../rating-stars/rating-stars.component';
 
 interface MangaVolumeGroup {
@@ -361,11 +362,90 @@ interface MangaVolumeGroup {
                 </div>
               </div>
             </aside>
+
+            <!-- Compact Where to Read / Buy in Spain (for Books) -->
+            <aside
+              *ngIf="item.type === 'book' && bookLinks.length > 0"
+              aria-label="Dónde leer o comprar"
+              class="w-full sm:w-auto sm:max-w-[270px] shrink-0 rounded-xl bg-[#0B0D12]/70 backdrop-blur-md border border-white/10 p-3 space-y-2 shadow-lg">
+              <div class="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-300">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
+                  <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
+                </svg>
+                <span>Dónde leer / comprar</span>
+              </div>
+              <div class="flex flex-wrap gap-1.5">
+                <a
+                  *ngFor="let bl of bookLinks"
+                  [href]="bl.url"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  [title]="bl.label"
+                  [attr.aria-label]="bl.label"
+                  class="px-2 py-1 rounded-md bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-[10px] font-medium text-slate-200 transition-colors"
+                  [ngClass]="bl.accentClass">
+                  {{ bl.shortLabel }}
+                </a>
+              </div>
+            </aside>
+          </div>
+
+          <!-- Book editorial metadata strip (publisher / year / ISBN / genres) -->
+          <div
+            *ngIf="item.type === 'book' && (bookPublisher || bookYear || bookIsbn || bookGenres.length > 0)"
+            class="mb-4 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+            <span *ngIf="bookPublisher" class="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/10 text-slate-300">
+              {{ bookPublisher }}
+            </span>
+            <span *ngIf="bookYear" class="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/10 text-slate-300 tabular-nums">
+              {{ bookYear }}
+            </span>
+            <span *ngIf="bookIsbn" class="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/10 text-slate-400 font-mono text-[10px]">
+              ISBN {{ bookIsbn }}
+            </span>
+            <span
+              *ngFor="let g of bookGenres"
+              class="px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-[10px]">
+              {{ g }}
+            </span>
           </div>
 
           <!-- Synopsis -->
           <div class="mb-6 text-sm leading-relaxed text-slate-300/90 border-l-2 border-white/10 pl-4">
-            <p class="whitespace-pre-line">{{ visibleDescription || 'Sin descripción disponible.' }}</p>
+            <ng-container *ngIf="!editingBookDescription">
+              <p class="whitespace-pre-line">{{ visibleDescription || 'Sin descripción disponible.' }}</p>
+              <button
+                *ngIf="item.type === 'book' && item.tracking && !visibleDescription"
+                type="button"
+                (click)="startEditBookDescription()"
+                class="mt-2 text-[11px] text-emerald-400 hover:text-emerald-300 underline underline-offset-2 font-medium">
+                Añadir sinopsis manualmente
+              </button>
+            </ng-container>
+
+            <div *ngIf="editingBookDescription" class="space-y-2">
+              <textarea
+                [(ngModel)]="bookDescriptionDraft"
+                rows="3"
+                placeholder="Escribe o pega la sinopsis de este libro..."
+                class="w-full bg-[#12151C] border border-white/10 rounded-lg px-3 py-2 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-primary"></textarea>
+              <div class="flex items-center gap-2">
+                <button
+                  type="button"
+                  (click)="saveManualBookDescription()"
+                  [disabled]="savingBookMeta"
+                  class="px-3 py-1 rounded-lg bg-primary hover:bg-primary/90 text-xs font-semibold text-white transition-colors disabled:opacity-50">
+                  Guardar
+                </button>
+                <button
+                  type="button"
+                  (click)="editingBookDescription = false"
+                  class="px-3 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.1] text-xs font-medium text-slate-300 transition-colors">
+                  Cancelar
+                </button>
+              </div>
+            </div>
             <div
               *ngIf="translatingDescription || canToggleTranslation"
               class="mt-2 flex items-center gap-3 text-[11px]">
@@ -387,13 +467,49 @@ interface MangaVolumeGroup {
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 mb-7">
             <!-- Total Length / Duration -->
             <div class="p-3.5 rounded-xl bg-[#181C26] border border-white/5">
-              <span class="block text-[11px] uppercase tracking-wider text-slate-400 mb-1">
-                {{ getProgressLabel(item.type) }}
-              </span>
-              <span class="text-base font-semibold text-white">
-                {{ displayTotalProg || '?' }}
-                <span *ngIf="displayTotalProg" class="text-xs font-normal text-slate-400">{{ getProgressUnit(item.type) }}</span>
-              </span>
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <span class="block text-[11px] uppercase tracking-wider text-slate-400">
+                  {{ getProgressLabel(item.type) }}
+                </span>
+                <button
+                  *ngIf="item.type === 'book' && item.tracking && !editingBookPages"
+                  type="button"
+                  (click)="startEditBookPages()"
+                  title="Editar total de páginas"
+                  aria-label="Editar total de páginas"
+                  class="text-slate-500 hover:text-white transition-colors">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+                  </svg>
+                </button>
+              </div>
+              <ng-container *ngIf="!editingBookPages">
+                <span class="text-base font-semibold text-white">
+                  {{ displayTotalProg || '?' }}
+                  <span *ngIf="displayTotalProg" class="text-xs font-normal text-slate-400">{{ getProgressUnit(item.type) }}</span>
+                </span>
+              </ng-container>
+              <div *ngIf="editingBookPages" class="flex items-center gap-1.5 mt-0.5">
+                <input
+                  type="number"
+                  min="1"
+                  [(ngModel)]="bookPagesDraft"
+                  placeholder="Págs"
+                  class="w-20 bg-[#12151C] border border-white/15 rounded-lg px-2 py-1 text-xs font-semibold text-white focus:outline-none focus:ring-1 focus:ring-primary">
+                <button
+                  type="button"
+                  (click)="saveManualBookPages()"
+                  [disabled]="savingBookMeta"
+                  class="px-2 py-1 rounded-md bg-primary text-[10px] font-semibold text-white hover:bg-primary/90 disabled:opacity-50">
+                  OK
+                </button>
+                <button
+                  type="button"
+                  (click)="editingBookPages = false"
+                  class="px-1.5 py-1 rounded-md text-[10px] text-slate-400 hover:text-white">
+                  ×
+                </button>
+              </div>
               <span *ngIf="item.type === 'manga' && item.metadata.total_volumes" class="block text-[11px] text-slate-400 mt-0.5">
                 {{ item.metadata.total_volumes }} volúmenes
               </span>
@@ -430,6 +546,36 @@ interface MangaVolumeGroup {
                 <span class="text-xs text-slate-400">
                   <ng-container *ngIf="item.type !== 'game' && displayTotalProg">/ {{ displayTotalProg }} </ng-container>{{ getProgressUnit(item.type) }}
                 </span>
+              </div>
+              <!-- Quick book progress shortcuts (+10 / +25 págs & % slider) -->
+              <div *ngIf="item.type === 'book'" class="mt-2.5 space-y-2">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    (click)="incrementBookPages(10)"
+                    class="px-2 py-0.5 rounded-md bg-white/[0.06] hover:bg-emerald-500/20 border border-white/10 hover:border-emerald-500/35 text-[10px] font-semibold text-slate-200 transition-colors">
+                    +10 págs
+                  </button>
+                  <button
+                    type="button"
+                    (click)="incrementBookPages(25)"
+                    class="px-2 py-0.5 rounded-md bg-white/[0.06] hover:bg-emerald-500/20 border border-white/10 hover:border-emerald-500/35 text-[10px] font-semibold text-slate-200 transition-colors">
+                    +25 págs
+                  </button>
+                  <span *ngIf="(displayTotalProg ?? 0) > 0" class="ml-auto text-[10px] font-semibold text-emerald-300 tabular-nums">
+                    {{ bookProgressPercent }}%
+                  </span>
+                </div>
+                <input
+                  *ngIf="(displayTotalProg ?? 0) > 0"
+                  type="range"
+                  min="0"
+                  max="100"
+                  step="1"
+                  [value]="bookProgressPercent"
+                  (input)="onBookPercentChange($event)"
+                  aria-label="Porcentaje de lectura"
+                  class="w-full h-1.5 rounded-lg appearance-none bg-white/10 accent-emerald-400 cursor-pointer">
               </div>
             </div>
 
@@ -1259,6 +1405,11 @@ export class MediaDetailModalComponent {
    showPlaybackModePrompt = false;
    savingPlaybackMode = false;
    randomEpisode: EpisodeSuggestion | null = null;
+   editingBookPages = false;
+   bookPagesDraft: number | null = null;
+   editingBookDescription = false;
+   bookDescriptionDraft = '';
+   savingBookMeta = false;
    backdropFailed = false;
    posterFailed = false;
 
@@ -1310,6 +1461,11 @@ export class MediaDetailModalComponent {
       this.showPlaybackModePrompt = false;
       this.savingPlaybackMode = false;
       this.randomEpisode = null;
+      this.editingBookPages = false;
+      this.bookPagesDraft = null;
+      this.editingBookDescription = false;
+      this.bookDescriptionDraft = '';
+      this.savingBookMeta = false;
       this.backdropFailed = false;
       this.posterFailed = false;
       this.translatedDescription = null;
@@ -1605,6 +1761,146 @@ export class MediaDetailModalComponent {
    get randomEpisodePlatformLinks(): PlatformLinkItem[] {
       if (!this.item || !this.randomEpisode) return [];
       return getActionablePlatformLinks(this.watchProvidersEs, this.item.title, this.randomEpisode, 4);
+   }
+
+   get bookLinks(): BookLinkItem[] {
+      if (!this.item || this.item.type !== 'book') return [];
+      return getBookActionLinks(this.item.title, this.item.metadata?.creator, this.bookIsbn);
+   }
+
+   get bookPublisher(): string | null {
+      return this.details?.metadata?.publisher ?? this.item?.metadata?.publisher ?? null;
+   }
+
+   get bookIsbn(): string | null {
+      return this.details?.metadata?.isbn ?? this.item?.metadata?.isbn ?? null;
+   }
+
+   get bookYear(): number | string | null {
+      const rel = this.details?.metadata?.release_date;
+      if (rel) {
+         const match = String(rel).match(/\d{4}/);
+         if (match) return match[0];
+      }
+      return this.item?.metadata?.year ?? null;
+   }
+
+   get bookGenres(): string[] {
+      const list = this.details?.metadata?.genres ?? this.item?.metadata?.genres ?? [];
+      return Array.isArray(list) ? list.slice(0, 4) : [];
+   }
+
+   get bookProgressPercent(): number {
+      const total = Number(this.displayTotalProg) || 0;
+      const cur = Number(this.item?.tracking?.progress) || 0;
+      if (total <= 0) return 0;
+      return Math.min(100, Math.max(0, Math.round((cur / total) * 100)));
+   }
+
+   startEditBookPages() {
+      this.bookPagesDraft = Number(this.displayTotalProg) > 0 ? Number(this.displayTotalProg) : null;
+      this.editingBookPages = true;
+   }
+
+   async saveManualBookPages() {
+      if (!this.item || this.item.type !== 'book') return;
+      const pages = Number(this.bookPagesDraft);
+      if (!Number.isFinite(pages) || pages <= 0) {
+         this.toast.error('Introduce un número de páginas válido');
+         return;
+      }
+
+      const externalId = this.item.external_id || this.item.id;
+      this.savingBookMeta = true;
+      try {
+         const { error } = await this.mediaService.updateCatalogBookMetaByExternalId(externalId, {
+            total_pages: Math.round(pages)
+         });
+         if (error) throw error;
+         this.item.metadata.total_prog = Math.round(pages);
+         if (this.details?.metadata) {
+            this.details.metadata.total_prog = Math.round(pages);
+            this.details.metadata.pages = Math.round(pages);
+         }
+         this.editingBookPages = false;
+         this.toast.success(`Total de páginas actualizado a ${Math.round(pages)}`);
+         this.statusUpdated.emit();
+      } catch (e) {
+         console.error('Error saving book pages:', e);
+         this.toast.error('No se pudo actualizar el total de páginas');
+      } finally {
+         this.savingBookMeta = false;
+      }
+   }
+
+   startEditBookDescription() {
+      this.bookDescriptionDraft = this.visibleDescription || '';
+      this.editingBookDescription = true;
+   }
+
+   async saveManualBookDescription() {
+      if (!this.item || this.item.type !== 'book') return;
+      const desc = this.bookDescriptionDraft.trim();
+      if (!desc) {
+         this.editingBookDescription = false;
+         return;
+      }
+      const externalId = this.item.external_id || this.item.id;
+      this.savingBookMeta = true;
+      try {
+         const { error } = await this.mediaService.updateCatalogBookMetaByExternalId(externalId, {
+            description: desc
+         });
+         if (error) throw error;
+         this.item.description = desc;
+         if (this.details) this.details.description = desc;
+         this.translatedDescription = null;
+         this.editingBookDescription = false;
+         this.toast.success('Sinopsis guardada');
+         this.statusUpdated.emit();
+      } catch (e) {
+         console.error('Error saving book description:', e);
+         this.toast.error('No se pudo guardar la sinopsis');
+      } finally {
+         this.savingBookMeta = false;
+      }
+   }
+
+   async incrementBookPages(delta: number) {
+      if (!this.item?.tracking?.id) return;
+      const current = Number(this.item.tracking.progress) || 0;
+      const total = Number(this.displayTotalProg) || 0;
+      const next = total > 0 ? Math.min(current + delta, total) : current + delta;
+      const updates: any = { progress: next };
+      if (this.item.tracking.status === 'pending' && next > 0) {
+         updates.status = total > 0 && next >= total ? 'completed' : 'watching';
+      } else if (total > 0 && next >= total) {
+         updates.status = 'completed';
+      }
+      const { error } = await this.mediaService.updateTracking(this.item.tracking.id, updates);
+      if (!error) {
+         this.item.tracking.progress = next;
+         if (updates.status) this.item.tracking.status = updates.status;
+         this.statusUpdated.emit();
+      }
+   }
+
+   async onBookPercentChange(event: Event) {
+      if (!this.item?.tracking?.id) return;
+      const total = Number(this.displayTotalProg) || 0;
+      if (total <= 0) return;
+      const pct = Number((event.target as HTMLInputElement).value);
+      const nextPages = Math.round((pct / 100) * total);
+      const updates: any = { progress: nextPages };
+      if (pct >= 100) updates.status = 'completed';
+      else if (pct > 0 && this.item.tracking.status === 'pending') updates.status = 'watching';
+
+      const { error } = await this.mediaService.updateTracking(this.item.tracking.id, updates);
+      if (!error) {
+         this.item.tracking.progress = nextPages;
+         if (updates.status) this.item.tracking.status = updates.status;
+         this.statusUpdated.emit();
+      }
    }
 
    get canPickRandomEpisode(): boolean {

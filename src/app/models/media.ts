@@ -148,6 +148,9 @@ export interface UniversalMediaItem {
         total_prog?: number | null; // hours (game) / episodes (show, anime) / minutes (movie) / pages (book) / chapters (manga)
         total_volumes?: number | null;
         year?: number | null;
+        isbn?: string | null;
+        publisher?: string | null;
+        genres?: string[] | null;
         original_title?: string | null;
         vote_count?: number | null;
         popularity?: number | null;
