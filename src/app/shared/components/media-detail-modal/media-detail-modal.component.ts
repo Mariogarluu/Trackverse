@@ -1147,22 +1147,27 @@ interface MangaVolumeGroup {
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div
                 *ngFor="let rel of relations"
-                class="flex items-center gap-3 p-2.5 rounded-xl bg-[#181C26] border border-white/5 hover:border-white/15 transition-colors">
-                <img
-                  [src]="rel.cover_url || 'assets/placeholder-portrait.svg'"
-                  [alt]="rel.title"
-                  class="w-12 h-16 rounded-lg object-cover shrink-0 bg-[#12151C]"
-                >
-                <div class="flex-1 min-w-0">
-                  <div class="flex items-center gap-1.5 mb-1">
-                    <span class="px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider font-semibold bg-primary/15 text-primary">
-                      {{ getRelationLabel(rel.relation_type) }}
-                    </span>
-                    <span class="text-[10px] text-slate-500 uppercase">{{ getTypeLabel(rel.type) }}</span>
+                class="flex items-center gap-3 p-2.5 rounded-xl bg-[#181C26] border border-white/5 hover:border-white/20 transition-colors">
+                <button
+                  type="button"
+                  (click)="openRelatedItem(rel)"
+                  class="flex items-center gap-3 flex-1 min-w-0 text-left focus:outline-none group">
+                  <img
+                    [src]="rel.cover_url || 'assets/placeholder-portrait.svg'"
+                    [alt]="rel.title"
+                    class="w-12 h-16 rounded-lg object-cover shrink-0 bg-[#12151C] group-hover:scale-105 transition-transform"
+                  >
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-1.5 mb-1">
+                      <span class="px-1.5 py-0.5 rounded text-[9px] uppercase tracking-wider font-semibold bg-primary/15 text-primary">
+                        {{ getRelationLabel(rel.relation_type) }}
+                      </span>
+                      <span class="text-[10px] text-slate-500 uppercase">{{ getTypeLabel(rel.type) }}</span>
+                    </div>
+                    <p class="text-xs font-medium text-slate-100 group-hover:text-white truncate" [title]="rel.title">{{ rel.title }}</p>
+                    <p *ngIf="rel.release_date" class="text-[11px] text-slate-500 mt-0.5">{{ rel.release_date.slice(0, 4) }}</p>
                   </div>
-                  <p class="text-xs font-medium text-slate-100 truncate" [title]="rel.title">{{ rel.title }}</p>
-                  <p *ngIf="rel.release_date" class="text-[11px] text-slate-500 mt-0.5">{{ rel.release_date.slice(0, 4) }}</p>
-                </div>
+                </button>
 
                 <ng-container *ngIf="getRelationStatus(rel) as relStatus; else addRelationBtn">
                   <span
@@ -3414,6 +3419,44 @@ export class MediaDetailModalComponent {
          this.item.tracking.progress = nextProgress;
          this.statusUpdated.emit();
       }
+   }
+
+   async openRelatedItem(rel: MediaRelation) {
+      const targetExt = rel.target_external_id || rel.external_id;
+      const targetType = (rel.target_type || rel.type) as MediaType;
+      const targetTitle = rel.target_title || rel.title;
+      const targetCover = rel.target_cover_url ?? rel.cover_url ?? null;
+
+      let existingTracking: UniversalMediaItem['tracking'] = null;
+      if (this.currentUserId && targetExt) {
+         try {
+            const lib = await this.mediaService.getLibrary(this.currentUserId);
+            const match = lib.find(
+               x =>
+                  (x.type === targetType && (x.external_id === targetExt || x.id === targetExt)) ||
+                  (x.type === targetType && x.title.trim().toLowerCase() === targetTitle.trim().toLowerCase())
+            );
+            if (match) {
+               this.item = match;
+               return;
+            }
+         } catch {
+            // Fall through to untracked preview
+         }
+      }
+
+      this.item = {
+         id: targetExt,
+         external_id: targetExt,
+         type: targetType,
+         title: targetTitle,
+         cover_url: targetCover,
+         metadata: {
+            creator: null,
+            year: rel.release_date ? Number(String(rel.release_date).slice(0, 4)) || null : null
+         },
+         tracking: existingTracking
+      };
    }
 
    async trackRelatedItem(rel: MediaRelation) {
